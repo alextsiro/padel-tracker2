@@ -1,13 +1,37 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { getSession } from '@/lib/auth';
 import { getDb } from '@/lib/db';
+import { findUserById } from '@/lib/players';
 import { getPlayerProfile, parsePlayerId } from '@/lib/stats';
 
 export const dynamic = 'force-dynamic';
 
-// Public, like /scoreboard, which links here. Malformed ids, unknown ids and
-// the synthetic negative ids of legacy name-only players all show 404.
-export default async function PlayerPage({ params }: { params: Promise<{ id: string }> }) {
+type Props = { params: Promise<{ id: string }> };
+
+const GENERIC_TITLE = 'Player | Padel Tracker';
+
+// The player's name is only put in the title for a signed-in visitor and a
+// known user; everyone else gets the same generic title, so the title never
+// reveals whether an id exists.
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const session = await getSession();
+  if (!session) return { title: GENERIC_TITLE };
+  const id = parsePlayerId((await params).id);
+  if (id === null || id <= 0) return { title: GENERIC_TITLE };
+  const user = await findUserById(await getDb(), id);
+  return { title: user ? `${user.username} | Padel Tracker` : GENERIC_TITLE };
+}
+
+// Needs a session, like /dashboard and the API behind it: ids are sequential,
+// so a public page would let anyone list every account's username and
+// matches. Malformed ids, unknown ids and the synthetic negative ids of legacy
+// name-only players all show 404.
+export default async function PlayerPage({ params }: Props) {
+  const session = await getSession();
+  if (!session) redirect('/login');
+
   const { id: rawId } = await params;
   const id = parsePlayerId(rawId);
   if (id === null) notFound();

@@ -252,13 +252,22 @@ expect_status 404
 expect_body '"Player not found"'
 ok
 
-STEP='player profile page renders and the scoreboard links to it'
+STEP='player profile page renders with the player name in the title and the scoreboard links to it'
 request GET "/players/$ALEX_ID"
 expect_status 200
 expect_body 'Recent matches'
+expect_body '<title>Alex | Padel Tracker</title>'
 request GET /scoreboard
 expect_status 200
 expect_body "href=\"/players/$ALEX_ID\""
+ok
+
+STEP='player profile page redirects to /login without a session'
+PAGE_STATUS="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$BASE/players/$ALEX_ID")"
+case "$PAGE_STATUS" in
+  30[0-9]\ */login) ;;
+  *) fail "expected a redirect to /login, got '$PAGE_STATUS'" ;;
+esac
 ok
 
 STEP='ALEX resolves to the same user id'

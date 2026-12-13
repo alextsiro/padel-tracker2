@@ -40,7 +40,7 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | `/dashboard` | Signed in | Match and player totals, and the latest matches; redirects to `/login` otherwise |
 | `/matches/new` | Signed in | Record a match: pick or type four players and the sets won by each team |
 | `/scoreboard` | Public | Leaderboard and latest matches; player names link to their profile |
-| `/players/[id]` | Public | One player's record, recent matches and results with each partner. Legacy players without an account (negative ids) have no profile |
+| `/players/[id]` | Signed in | One player's record, recent matches and results with each partner; redirects to `/login` otherwise. Legacy players without an account (negative ids) have no profile |
 | `/app` | Public | Flutter web client (static bundle in `public/app/`) |
 
 ## API

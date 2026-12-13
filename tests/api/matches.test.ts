@@ -51,6 +51,14 @@ function post(body: unknown, auth: string | null = token): NextRequest {
   });
 }
 
+function postWithKey(payload: unknown, key: string, auth: string = token): NextRequest {
+  return new NextRequest('http://test/api/matches', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${auth}`, 'idempotency-key': key },
+    body: JSON.stringify(payload),
+  });
+}
+
 function get(auth: string | null = token, query = ''): NextRequest {
   return new NextRequest(`http://test/api/matches${query}`, {
     headers: auth ? { authorization: `Bearer ${auth}` } : {},
@@ -177,6 +185,74 @@ describe('POST /api/matches', () => {
     } finally {
       await db.execute('DROP TRIGGER IF EXISTS fail_last_link');
     }
+  });
+});
+
+describe('POST /api/matches with an idempotency key', () => {
+  it('returns the original match with 200 for a repeat with the same Idempotency-Key', async () => {
+    const first = await POST(postWithKey(body(), 'watch-1'));
+    expect(first.status).toBe(201);
+    const created = await first.json();
+    const again = await POST(postWithKey(body({ team1_sets: 0, team2_sets: 3 }), 'watch-1'));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ ...created, message: 'Match already recorded' });
+    expect(await count('matches')).toBe(1);
+  });
+
+  it('accepts the key as the client_id body field, matching the header', async () => {
+    const first = await POST(post(body({ client_id: 'body-key' })));
+    expect(first.status).toBe(201);
+    const { matchId } = await first.json();
+    const again = await POST(postWithKey(body({ client_id: 'body-key' }), 'body-key'));
+    expect(again.status).toBe(200);
+    expect((await again.json()).matchId).toBe(matchId);
+    expect(await count('matches')).toBe(1);
+  });
+
+  it('records two matches for two different keys', async () => {
+    expect((await POST(postWithKey(body(), 'k1'))).status).toBe(201);
+    expect((await POST(postWithKey(body(), 'k2'))).status).toBe(201);
+    expect(await count('matches')).toBe(2);
+  });
+
+  it('records a separate match for the same key from another user', async () => {
+    const bobToken = await signToken({ userId: ids.Bob, username: 'Bob', email: 'bob@test.com' });
+    const mine = await (await POST(postWithKey(body(), 'shared'))).json();
+    const res = await POST(postWithKey(body(), 'shared', bobToken));
+    expect(res.status).toBe(201);
+    expect((await res.json()).matchId).not.toBe(mine.matchId);
+    expect(await count('matches')).toBe(2);
+  });
+
+  it('records one match for two concurrent submissions with the same key', async () => {
+    const responses = await Promise.all([POST(postWithKey(body(), 'race')), POST(postWithKey(body(), 'race'))]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 201]);
+    const [a, b] = await Promise.all(responses.map((r) => r.json()));
+    expect(a.matchId).toBe(b.matchId);
+    expect(await count('matches')).toBe(1);
+  });
+
+  it.each([
+    ['a key longer than 64 characters', () => postWithKey(body(), 'k'.repeat(65)), 'Idempotency key must be 1 to 64 characters'],
+    ['an empty key', () => postWithKey(body(), ''), 'Idempotency key must be 1 to 64 characters'],
+    ['a client_id longer than 64 characters', () => post(body({ client_id: 'k'.repeat(65) })), 'Idempotency key must be 1 to 64 characters'],
+    ['a client_id that is not a string', () => post(body({ client_id: 7 })), 'client_id must be a string'],
+    ['a header and client_id that differ', () => postWithKey(body({ client_id: 'b' }), 'a'), 'Idempotency-Key and client_id must match'],
+  ])('returns 400 for %s', async (_label, request, error) => {
+    const res = await POST(request());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(await count('matches')).toBe(0);
+  });
+
+  it('accepts a key of exactly 64 characters', async () => {
+    expect((await POST(postWithKey(body(), 'k'.repeat(64)))).status).toBe(201);
+  });
+
+  it('keeps the key out of the match list', async () => {
+    await POST(postWithKey(body(), 'hidden'));
+    const { matches } = await (await GET(get())).json();
+    expect(matches[0]).not.toHaveProperty('client_id');
   });
 });
 

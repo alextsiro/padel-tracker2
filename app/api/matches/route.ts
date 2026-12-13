@@ -4,8 +4,9 @@ import { withAuth } from '@/lib/middleware';
 import {
   listMatchesPage,
   MatchInputError,
+  parseClientId,
   parsePagination,
-  recordMatch,
+  submitMatch,
   validateMatchInput,
 } from '@/lib/matches';
 
@@ -23,13 +24,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
+    const key = parseClientId(req.headers.get('idempotency-key'), body);
+    if (!key.ok) {
+      return NextResponse.json({ error: key.error }, { status: 400 });
+    }
+
     const db = await getDb();
 
     try {
-      const { matchId, players } = await recordMatch(db, validation.input, user.userId);
+      const { match, created } = await submitMatch(db, validation.input, user.userId, key.clientId);
       return NextResponse.json(
-        { message: 'Match recorded', matchId, players },
-        { status: 201 }
+        {
+          message: created ? 'Match recorded' : 'Match already recorded',
+          matchId: match.matchId,
+          players: match.players,
+        },
+        { status: created ? 201 : 200 }
       );
     } catch (err) {
       if (err instanceof MatchInputError) {

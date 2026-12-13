@@ -48,7 +48,8 @@ describe('migration 003: device pairing', () => {
     );
     expect(await tables()).not.toContain('device_pairings');
 
-    expect(await runMigrations(db, migrations)).toEqual([3]);
+    // Version 3 and every later migration run.
+    expect(await runMigrations(db, migrations)).toEqual(migrations.slice(2).map((m) => m.version));
 
     expect(await tables()).toEqual(expect.arrayContaining(['device_pairings', 'rate_limits']));
     expect(await schemaSnapshot(db)).toEqual(await freshSchema());

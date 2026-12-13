@@ -584,3 +584,110 @@ export async function getPlayerProfile(db: Client, userId: number): Promise<Play
     partners,
   };
 }
+
+/** Players in the watch summary's `top` list. */
+export const WATCH_TOP = 10;
+/** Players in the watch player list. */
+export const WATCH_PLAYERS = 20;
+/** Longest name sent to the watch, in Unicode code points. */
+export const WATCH_NAME_LENGTH = 20;
+
+/**
+ * A name cut to WATCH_NAME_LENGTH code points, the last one replaced by `…`
+ * when it was longer. Counting code points (not UTF-16 units or graphemes)
+ * bounds the UTF-8 size at 4 bytes per character and never splits a
+ * surrogate pair, so the watch responses stay small whatever the names are.
+ */
+export function watchName(name: string): string {
+  const chars = [...name];
+  if (chars.length <= WATCH_NAME_LENGTH) return name;
+  return `${chars.slice(0, WATCH_NAME_LENGTH - 1).join('')}…`;
+}
+
+/**
+ * Standard competition ranks ("1224") for a sorted leaderboard: entries
+ * level on points, set difference and sets won share a rank, and the next
+ * entry's rank skips the shared places. The name, the leaderboard's last
+ * sort key, only orders players within a shared rank.
+ */
+export function leaderboardRanks(entries: LeaderboardEntry[]): number[] {
+  const ranks: number[] = [];
+  entries.forEach((e, i) => {
+    const prev = entries[i - 1];
+    const level =
+      prev !== undefined &&
+      prev.points === e.points &&
+      prev.set_difference === e.set_difference &&
+      prev.sets_for === e.sets_for;
+    ranks.push(level ? ranks[i - 1] : i + 1);
+  });
+  return ranks;
+}
+
+export type WatchSummary = {
+  me: {
+    /** Null while the player has no matches, so is not on the leaderboard. */
+    rank: number | null;
+    played: number;
+    wins: number;
+    draws: number;
+    losses: number;
+    points: number;
+  };
+  top: { rank: number; name: string; points: number }[];
+};
+
+/**
+ * The caller's leaderboard standing and the first WATCH_TOP leaderboard
+ * entries, in the few fields the watch shows. Names are shortened with
+ * watchName(), which keeps the JSON under 2 KB.
+ */
+export async function getWatchSummary(db: Client, userId: number): Promise<WatchSummary> {
+  const leaderboard = await computeLeaderboard(db);
+  const ranks = leaderboardRanks(leaderboard);
+  const index = leaderboard.findIndex((e) => e.user_id === userId);
+  const mine = index === -1 ? undefined : leaderboard[index];
+  return {
+    me: {
+      rank: mine ? ranks[index] : null,
+      played: mine?.matches_played ?? 0,
+      wins: mine?.wins ?? 0,
+      draws: mine?.draws ?? 0,
+      losses: mine?.losses ?? 0,
+      points: mine?.points ?? 0,
+    },
+    top: leaderboard.slice(0, WATCH_TOP).map((e, i) => ({
+      rank: ranks[i],
+      name: watchName(e.player_name),
+      points: e.points,
+    })),
+  };
+}
+
+export type WatchPlayer = { id: number; name: string };
+
+/**
+ * Up to WATCH_PLAYERS users the caller is likely to pick on the watch, as
+ * `{ id, name }`, the caller excluded. First come the players who shared the
+ * most matches with the caller (as partner or opponent), then the rest by the
+ * number of matches they played; ties go to the name (case-insensitive),
+ * then the id. Users without matches, guests included, fill any remaining
+ * places. Only matches linked through match_players count; legacy matches
+ * the backfill could not link name no user, so cannot be picked by id.
+ */
+export async function getWatchPlayers(db: Client, userId: number): Promise<WatchPlayer[]> {
+  const { rows } = await db.execute({
+    sql: `SELECT u.id, u.username,
+                 (SELECT COUNT(*)
+                  FROM match_players o
+                  JOIN match_players me ON me.match_id = o.match_id AND me.user_id = ?
+                  WHERE o.user_id = u.id) AS together,
+                 (SELECT COUNT(*) FROM match_players mp WHERE mp.user_id = u.id) AS played
+          FROM users u
+          WHERE u.id != ?
+          ORDER BY together DESC, played DESC, u.username COLLATE NOCASE, u.id
+          LIMIT ?`,
+    args: [userId, userId, WATCH_PLAYERS],
+  });
+  return rows.map((r) => ({ id: Number(r.id), name: watchName(String(r.username)) }));
+}

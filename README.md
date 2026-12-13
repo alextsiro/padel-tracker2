@@ -64,11 +64,24 @@ Usernames and player names follow one rule: 2 to 40 characters after trimming an
 | `GET /api/users?q=&limit=` | Auth | Search players by username (default limit 20) |
 | `POST /api/users` | Auth | Find a player by `username` (regardless of Unicode case and extra whitespace), or create a guest profile (`201` when created; `400` unless the name is 2 to 40 characters after trimming, at least 2 of them visible) |
 | `GET /api/matches` | Auth | Matches newest first (`created_at` then `id`, descending), paged by `page` (from 1, default 1) and `pageSize` (default 50, values above 50 are capped). Returns `{ matches, total, page, pageSize }`; a page past the end has an empty `matches`. `page` or `pageSize` that is not a whole number of at least 1 returns 400 |
-| `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
+| `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets`. Returns `201` with `{ message, matchId, players }`. Takes an optional idempotency key, see [Retrying a match submission](#retrying-a-match-submission) |
 | `PATCH /api/matches/[id]` | Auth | Replace the players and sets of a match; only its creator (`created_by`) may. Same body as `POST /api/matches`. Returns `{ message, matchId, players }`. `400` for a malformed id or invalid body, `403` for another user, `404` for an unknown id |
 | `DELETE /api/matches/[id]` | Auth | Delete a match and its player links; only its creator may. Returns `{ message, matchId }`. `400` for a malformed id, `403` for another user, `404` for an unknown id |
 | `GET /api/leaderboard` | Auth | The computed leaderboard |
 | `GET /api/players/[id]` | Auth | One player's profile: `player` (`id`, `username`, `is_guest`), `stats` (their leaderboard entry, all zeros without matches), the 10 most `recent_matches`, `partners` with the record and win rate with each, and `most_frequent_partner`. Matches and partners cover the same matches as `stats`, including legacy matches that are counted by name because they could not be linked; a partner there who has no account carries the legacy player's negative synthetic id from the leaderboard. `400` for a malformed id, `404` for an unknown id or a legacy player's negative synthetic id |
+| `GET /api/watch/summary` | Auth | Compact standing for the Garmin watch, always under 2 KB: `{ me: { rank, played, wins, draws, losses, points }, top: [{ rank, name, points }] }` with the first 10 leaderboard entries. Players level on points, set difference and sets won share a rank and the next rank skips the shared places (1, 2, 2, 4). `me.rank` is `null` while the caller has no matches. Names are cut to 20 characters (the last one becomes `…`) |
+| `GET /api/watch/players` | Auth | Up to 20 players to pick on the watch: `{ players: [{ id, name }] }`. The caller is left out. First the players who shared the most matches with the caller, as partner or opponent; then the rest by matches played; ties by name. Users without matches fill the remaining places. Names are cut as in the summary |
+
+### Retrying a match submission
+
+A client whose connection drops (the watch's Bluetooth link to the phone does often) cannot tell whether `POST /api/matches` went through. To retry safely it sends an idempotency key: the `Idempotency-Key` header, or the `client_id` body field (`400` if both are given and differ). A key is 1 to 64 characters (`400` otherwise) and is compared exactly; generate a new random one, for example a UUID, for each match.
+
+- The first request with a key records the match as usual (`201`).
+- A repeat with the same key from the same user records nothing and returns the original match with `200`: `{ message: "Match already recorded", matchId, players }`, whatever the repeat's body says. This also holds for two requests that arrive at the same time.
+- Keys belong to the user who sent them: the same key from another user records a separate match. A key is free again once its match is deleted.
+- Requests without a key behave exactly as before. The key is never returned in match lists.
+
+Cross-origin browser clients should use `client_id`: the CORS preflight does not allow the `Idempotency-Key` header.
 
 `proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 

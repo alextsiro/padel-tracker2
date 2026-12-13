@@ -135,6 +135,7 @@ describe('getDb on an empty database', () => {
       'idx_device_pairings_expires',
       'idx_match_players_match',
       'idx_match_players_user',
+      'idx_matches_client_id',
       'idx_rate_limits_window',
       'idx_users_username_key',
       'idx_users_username_nocase',
@@ -579,6 +580,7 @@ describe('versioned migrations', () => {
     [1, 'initial schema'],
     [2, 'username key'],
     [3, 'device pairing'],
+    [4, 'match client id'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

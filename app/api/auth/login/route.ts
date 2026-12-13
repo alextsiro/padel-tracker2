@@ -6,13 +6,18 @@ import { signToken } from '@/lib/auth';
 export async function POST(req: NextRequest) {
   try {
     // A body that is not JSON is a client error, not a server error.
-    let body;
+    let body: unknown;
     try {
       body = await req.json();
     } catch {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
-    const { email, password } = body;
+    // Valid JSON that is not an object (null, a string, a number, an array)
+    // has no fields to read; reject it the same way, as POST /api/users does.
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    const { email, password } = body as { email?: string; password?: string };
 
     if (!email || !password) {
       return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });

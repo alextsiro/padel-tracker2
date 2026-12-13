@@ -22,7 +22,7 @@ Environment variables (put them in `.env.local`, which is not committed):
 |---|---|---|
 | `TURSO_DATABASE_URL` | libSQL URL, `file:` path or Turso URL | `file:./data/padel.db` |
 | `TURSO_AUTH_TOKEN` | Turso token, only for a remote database | none |
-| `JWT_SECRET` | Signs session tokens | insecure built-in fallback |
+| `JWT_SECRET` | Signs session tokens. Required in production (at least 32 characters, e.g. `openssl rand -base64 48`) | random per-process secret outside production (sessions end on restart) |
 
 ## Commands
 

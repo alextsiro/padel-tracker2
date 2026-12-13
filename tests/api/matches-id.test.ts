@@ -235,6 +235,24 @@ describe('DELETE /api/matches/[id]', () => {
     expect(await again.json()).toEqual({ error: 'Match not found' });
   });
 
+  it('returns 500 and keeps the match when the database delete fails', async () => {
+    await db.execute(`
+      CREATE TRIGGER fail_delete BEFORE DELETE ON matches
+      BEGIN SELECT RAISE(ABORT, 'delete failed'); END
+    `);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await del(String(matchId));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to delete match' });
+      expect(logged).toHaveBeenCalled();
+    } finally {
+      await db.execute('DROP TRIGGER IF EXISTS fail_delete');
+    }
+    expect(await count('matches')).toBe(1);
+    expect(await count('match_players')).toBe(4);
+  });
+
   it('returns 400 for an invalid id', async () => {
     const res = await del('abc');
     expect(res.status).toBe(400);

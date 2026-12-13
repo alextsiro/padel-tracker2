@@ -328,9 +328,12 @@ export async function deleteMatch(
 }
 
 /**
- * The player user ids of each listed match, in slot order (team 1 player 1,
- * team 1 player 2, team 2 player 1, team 2 player 2), keyed by match id.
- * Matches without links (legacy rows) are left out.
+ * The players of each listed match in slot order (team 1 player 1, team 1
+ * player 2, team 2 player 1, team 2 player 2), keyed by match id. Each link
+ * is placed by its own team and position. Only matches with all four slots
+ * linked are included: legacy matches can have no links, or fewer than four
+ * when the backfill dropped a duplicate name, and callers fall back to the
+ * names stored on the match row for those.
  */
 export async function getMatchPlayerIds(
   db: Client,
@@ -339,17 +342,22 @@ export async function getMatchPlayerIds(
   const byMatch = new Map<number, { id: number; username: string }[]>();
   if (matchIds.length === 0) return byMatch;
   const { rows } = await db.execute({
-    sql: `SELECT mp.match_id, u.id, u.username
+    sql: `SELECT mp.match_id, mp.team, mp.position, u.id, u.username
           FROM match_players mp JOIN users u ON u.id = mp.user_id
-          WHERE mp.match_id IN (${matchIds.map(() => '?').join(', ')})
-          ORDER BY mp.match_id, mp.team, mp.position`,
+          WHERE mp.match_id IN (${matchIds.map(() => '?').join(', ')})`,
     args: matchIds,
   });
+  const slots = new Map<number, ({ id: number; username: string } | undefined)[]>();
   for (const r of rows) {
-    const id = Number(r.match_id);
-    const list = byMatch.get(id) ?? [];
-    list.push({ id: Number(r.id), username: String(r.username) });
-    byMatch.set(id, list);
+    const matchId = Number(r.match_id);
+    const index = (Number(r.team) - 1) * 2 + (Number(r.position) - 1);
+    const list = slots.get(matchId) ?? [undefined, undefined, undefined, undefined];
+    list[index] = { id: Number(r.id), username: String(r.username) };
+    slots.set(matchId, list);
+  }
+  for (const [matchId, list] of slots) {
+    const players = list.filter((p): p is { id: number; username: string } => p !== undefined);
+    if (players.length === 4) byMatch.set(matchId, players);
   }
   return byMatch;
 }

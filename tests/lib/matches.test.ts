@@ -695,6 +695,49 @@ describe('getMatchPlayerIds', () => {
     expect(map.has(Number(legacy.lastInsertRowid))).toBe(false);
   });
 
+  it('places each link by team and position and skips matches with fewer than four links', async () => {
+    // Legacy match "Ann, ann, Bob, Cat": the backfill links Ann once, so
+    // team 1 position 2 has no link.
+    const legacy = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('Ann', 'ann', 'Bob', 'Cat', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const legacyId = Number(legacy.lastInsertRowid);
+    for (const [userId, team, position] of [
+      [ids.Alex, 1, 1],
+      [ids.Bob, 2, 1],
+      [ids.Cara, 2, 2],
+    ]) {
+      await db.execute({
+        sql: 'INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)',
+        args: [legacyId, userId, team, position],
+      });
+    }
+    // A full match whose links were inserted out of slot order.
+    const full = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('Alex', 'Bob', 'Cara', 'Dana', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const fullId = Number(full.lastInsertRowid);
+    for (const [userId, team, position] of [
+      [ids.Dana, 2, 2],
+      [ids.Bob, 1, 2],
+      [ids.Cara, 2, 1],
+      [ids.Alex, 1, 1],
+    ]) {
+      await db.execute({
+        sql: 'INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)',
+        args: [fullId, userId, team, position],
+      });
+    }
+
+    const map = await getMatchPlayerIds(db, [legacyId, fullId]);
+    expect(map.has(legacyId)).toBe(false);
+    expect(map.get(fullId)?.map((p) => p.id)).toEqual([ids.Alex, ids.Bob, ids.Cara, ids.Dana]);
+  });
+
   it('returns an empty map without querying for no ids', async () => {
     const map = await getMatchPlayerIds({} as Client, []);
     expect(map.size).toBe(0);

@@ -75,8 +75,13 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     if (id === null) return invalidId();
 
     const db = await getDb();
-    const result = await deleteMatch(db, id, user.userId);
-    if (result.status !== 'ok') return refused(result.status);
-    return NextResponse.json({ message: 'Match deleted', matchId: result.matchId });
+    try {
+      const result = await deleteMatch(db, id, user.userId);
+      if (result.status !== 'ok') return refused(result.status);
+      return NextResponse.json({ message: 'Match deleted', matchId: result.matchId });
+    } catch (err) {
+      console.error('Failed to delete match:', err);
+      return NextResponse.json({ error: 'Failed to delete match' }, { status: 500 });
+    }
   });
 }

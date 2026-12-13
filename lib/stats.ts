@@ -1,5 +1,11 @@
 import type { Client } from '@libsql/client';
-import { findOrCreatePlayer, legacyNameKey, normalizeUsername, type PlayerRef } from './players';
+import {
+  findOrCreatePlayer,
+  legacyNameKey,
+  lookupPlayer,
+  normalizeUsername,
+  type PlayerRef,
+} from './players';
 
 export type LeaderboardEntry = {
   user_id: number;
@@ -182,6 +188,14 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
  * because SQLite LOWER() only folds ASCII. When several users share a key,
  * the oldest (lowest id) wins; a key with no user gets a guest from
  * findOrCreatePlayer(), named after its first spelling.
+ *
+ * Each match is linked whole or not at all (#80). All four slots are resolved
+ * first without writing; a name that the player name rules reject (shorter
+ * than 2 or longer than 40 characters after trimming) leaves the match
+ * unlinked, so it keeps counting for all its players through the legacy
+ * fallback, and the backfill goes on with the next match. Only then are the
+ * match's new guests created and its links written in one write batch.
+ * Returns the number of matches linked.
  */
 export async function backfillMatchPlayers(db: Client): Promise<number> {
   const { rows: matches } = await db.execute(`
@@ -207,24 +221,47 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
       { name: String(m.team2_player2), team: 2, position: 2 },
     ];
 
-    const seen = new Set<number>();
+    // Resolve every slot before writing anything. A name with no user yet
+    // goes through lookupPlayer(), which checks it with the rules
+    // findOrCreatePlayer() applies but creates nothing.
+    const pending = new Map<string, PlayerRef | null>(); // null: guest to create
+    let unlinkable = false;
     for (const slot of slots) {
       const key = legacyNameKey(slot.name);
-      let player = byKey.get(key);
-      if (!player) {
-        player = await findOrCreatePlayer(db, slot.name);
-        byKey.set(key, player);
+      if (byKey.has(key) || pending.has(key)) continue;
+      try {
+        const found = await lookupPlayer(db, slot.name);
+        pending.set(key, 'player' in found ? found.player : null);
+      } catch (err) {
+        console.warn(`match_players backfill skipped match ${String(m.id)}:`, err);
+        unlinkable = true;
+        break;
       }
+    }
+    if (unlinkable) continue;
+
+    // Every slot is valid: create the missing guests, then link the match.
+    for (const slot of slots) {
+      const key = legacyNameKey(slot.name);
+      if (byKey.has(key)) continue;
+      byKey.set(key, pending.get(key) ?? (await findOrCreatePlayer(db, slot.name)));
+    }
+
+    const seen = new Set<number>();
+    const links = [];
+    for (const slot of slots) {
+      const player = byKey.get(legacyNameKey(slot.name)) as PlayerRef;
       if (seen.has(player.id)) {
         // Duplicate name in same match — keep text display but skip second link
         continue;
       }
       seen.add(player.id);
-      await db.execute({
+      links.push({
         sql: `INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)`,
         args: [m.id, player.id, slot.team, slot.position],
       });
     }
+    await db.batch(links, 'write');
     linked++;
   }
   return linked;

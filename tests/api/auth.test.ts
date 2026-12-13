@@ -123,11 +123,12 @@ describe('POST /api/auth/register', () => {
     expect(await userRow('ann@test.com')).toBeUndefined();
   });
 
-  it('returns 500 for a body that is not JSON', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('returns 400 for a body that is not JSON', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await register(post('/api/auth/register', 'not json'));
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Internal server error' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('returns 500 without creating an account when the production secret is missing', async () => {
@@ -299,11 +300,21 @@ describe('POST /api/auth/login', () => {
     }
   );
 
-  it('returns 500 for a body that is not JSON', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const res = await login(post('/api/auth/login', '{'));
+  it.each(['not json', '{'])('returns 400 for a body that is not JSON (%j)', async (raw) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await login(post('/api/auth/login', raw));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  it('still returns 500 for an unexpected server error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // An object is not a valid SQL argument, so the database call throws.
+    const res = await login(post('/api/auth/login', { email: { nested: true }, password: 'secret1' }));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'Internal server error' });
+    expect(errorSpy).toHaveBeenCalled();
   });
 });
 

@@ -548,6 +548,30 @@ REC="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: B
 [ "$REC" = '201' ] || fail "expected HTTP 201 for POST /api/matches with the device token, got $REC"
 ok
 
+STEP='/link page: login redirect, then pair with a code typed as on the watch'
+LINK_ANON="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$BASE/link")"
+case "$LINK_ANON" in
+  '307 '*'/login?next=%2Flink') ;;
+  *) fail "expected a 307 redirect to /login?next=%2Flink for /link without a session, got: $LINK_ANON" ;;
+esac
+request GET /link
+expect_status 200
+expect_body 'Link a watch'
+request POST /api/device/code
+expect_status 200
+LINK_DEVICE_CODE="$(json_get "j['device_code']")"
+LINK_USER_CODE="$(json_get "j['user_code']")"
+# Typed in lower case with a dash, as a user might copy it from the watch.
+LINK_TYPED="$(printf '%s' "$LINK_USER_CODE" | tr 'A-Z' 'a-z' | sed 's/^\(...\)/\1-/')"
+request POST /api/device/approve "{\"user_code\":\"$LINK_TYPED\"}"
+expect_status 200
+request POST /api/device/approve "{\"user_code\":\"$LINK_USER_CODE\"}"
+expect_status 409
+request POST /api/device/token "{\"device_code\":\"$LINK_DEVICE_CODE\"}"
+expect_status 200
+[ "$(json_get "j['username']")" = 'Alex' ] || fail "device token is not Alex's; body: $BODY"
+ok
+
 STEP='CORS preflight allows the configured origin'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

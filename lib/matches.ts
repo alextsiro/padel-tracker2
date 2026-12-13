@@ -174,14 +174,79 @@ export async function recordMatch(
   };
 }
 
-/** The 50 most recent matches with the username of whoever recorded each. */
-export async function listRecentMatches(db: Client): Promise<Row[]> {
-  const { rows } = await db.execute(`
-    SELECT m.*, u.username as recorded_by
-    FROM matches m
-    JOIN users u ON m.created_by = u.id
-    ORDER BY m.created_at DESC
-    LIMIT 50
-  `);
-  return rows;
+export const DEFAULT_PAGE_SIZE = 50;
+export const MAX_PAGE_SIZE = 50;
+
+export type Pagination = { page: number; pageSize: number };
+
+export type PaginationParse =
+  | { ok: true; pagination: Pagination }
+  | { ok: false; error: string };
+
+export type MatchPage = Pagination & { matches: Row[]; total: number };
+
+function parsePositiveInt(value: string): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 1 ? n : null;
+}
+
+/**
+ * Read `page` (1-based) and `pageSize` query values. Missing values take the
+ * defaults (page 1, 50 per page, the old unpaged behaviour). Values that are
+ * not whole numbers of at least 1 are rejected; a `pageSize` above
+ * MAX_PAGE_SIZE is capped rather than rejected.
+ */
+export function parsePagination(page: string | null, pageSize: string | null): PaginationParse {
+  let p = 1;
+  if (page !== null) {
+    const n = parsePositiveInt(page.trim());
+    if (n === null) return { ok: false, error: 'page must be a whole number of at least 1' };
+    p = n;
+  }
+
+  let size = DEFAULT_PAGE_SIZE;
+  if (pageSize !== null) {
+    const n = parsePositiveInt(pageSize.trim());
+    if (n === null) return { ok: false, error: 'pageSize must be a whole number of at least 1' };
+    size = Math.min(n, MAX_PAGE_SIZE);
+  }
+
+  return { ok: true, pagination: { page: p, pageSize: size } };
+}
+
+/**
+ * One page of matches, newest first, with the username of whoever recorded
+ * each and the total number of matches. Ties on created_at are broken by id
+ * so that paging visits every match exactly once. A page past the end returns
+ * no matches. Callers pass validated values (see parsePagination); a pageSize
+ * above MAX_PAGE_SIZE is capped here as well.
+ */
+export async function listMatchesPage(
+  db: Client,
+  { page, pageSize }: Pagination
+): Promise<MatchPage> {
+  const size = Math.min(Math.max(1, Math.floor(pageSize)), MAX_PAGE_SIZE);
+  const p = Math.max(1, Math.floor(page));
+  const [countResult, pageResult] = await db.batch(
+    [
+      // Same join as the page query, so total always matches what paging shows.
+      'SELECT COUNT(*) AS n FROM matches m JOIN users u ON m.created_by = u.id',
+      {
+        sql: `SELECT m.*, u.username as recorded_by
+              FROM matches m
+              JOIN users u ON m.created_by = u.id
+              ORDER BY m.created_at DESC, m.id DESC
+              LIMIT ? OFFSET ?`,
+        args: [size, (p - 1) * size],
+      },
+    ],
+    'read'
+  );
+  return {
+    matches: pageResult.rows,
+    total: Number(countResult.rows[0].n),
+    page: p,
+    pageSize: size,
+  };
 }

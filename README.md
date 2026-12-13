@@ -16,7 +16,7 @@ npm run dev
 
 Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The database file is created on the first request, but the `data/` folder must already exist, so create it once as above (on Windows `cmd`, use `mkdir data`). The folder is ignored by git.
 
-Setup, all commands and the environment variables (database URL, auth token, JWT secret) are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here.
+Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here.
 
 Common commands:
 
@@ -27,7 +27,7 @@ Common commands:
 | `npm run test:coverage` | Tests with the 70% coverage gate |
 | `npm run typecheck` | TypeScript check |
 | `npm run lint` | ESLint |
-| `npm run build` | Production build (`npm run start` serves it) |
+| `npm run build` | Production build (`npm run start` serves it). In production set `JWT_SECRET`, see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md) |
 
 On Windows, double-clicking `Start Padel Tracker.bat` in the repository root runs `npm run dev` from that folder and keeps the window open. Run `npm ci` and create the `data` folder once first.
 
@@ -36,7 +36,7 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | Path | Access | What it shows |
 |---|---|---|
 | `/` | Public | Landing page; signed-in users are redirected to `/dashboard` |
-| `/register` | Public | Create an account (username, email, password of at least 6 characters) |
+| `/register` | Public | Create an account (username, email, password of at least 6 characters). Registering with the username of an existing guest profile claims that profile and its matches |
 | `/login` | Public | Sign in with email and password |
 | `/dashboard` | Signed in | Match and player totals, and the latest matches; redirects to `/login` otherwise |
 | `/matches/new` | Signed in | Record a match: pick or type four players and the sets won by each team |
@@ -51,7 +51,7 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 
 | Method and path | Auth | Purpose |
 |---|---|---|
-| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password`; sets the session cookie and also returns the token |
+| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password`, or claim the guest profile with that username; sets the session cookie and also returns the token |
 | `POST /api/auth/login` | No | Sign in with `email`, `password`; sets the session cookie and also returns the token. Guest profiles cannot sign in (`403`) |
 | `POST /api/auth/logout` | No | Clears the session cookie |
 | `GET /api/me` | Optional | The current user, or `{ "user": null }` |
@@ -61,7 +61,7 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 | `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
 | `GET /api/leaderboard` | Auth | The computed leaderboard |
 
-`middleware.ts` adds CORS headers to every `/api/*` response so the Flutter client can call the API.
+`middleware.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 
 ## Flutter client
 

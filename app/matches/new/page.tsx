@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import PlayerCombobox, { type SelectedPlayer } from '@/components/PlayerCombobox';
+import { loginUrl } from '@/lib/redirect';
 
 const emptyPlayer = (): SelectedPlayer => ({ id: null, username: '' });
 
@@ -25,7 +26,7 @@ export default function NewMatchPage() {
   useEffect(() => {
     fetch('/api/me').then(r => r.json()).then(d => {
       if (!d.user) {
-        router.replace('/login');
+        router.replace(loginUrl('/matches/new'));
       } else {
         setAuthChecked(true);
       }
@@ -126,7 +127,7 @@ export default function NewMatchPage() {
 
     if (!res.ok) {
       if (res.status === 401) {
-        router.push('/login');
+        router.push(loginUrl('/matches/new'));
         return;
       }
       setError(data.error || 'Failed to record match');

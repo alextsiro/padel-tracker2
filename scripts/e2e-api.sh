@@ -304,11 +304,12 @@ expect_status 200
 expect_body "href=\"/players/$ALEX_ID\""
 ok
 
-STEP='player profile page redirects to /login without a session'
+STEP='player profile page redirects to /login?next=<profile> without a session'
 PAGE_STATUS="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$BASE/players/$ALEX_ID")"
+EXPECTED_LOCATION="$BASE/login?next=%2Fplayers%2F$ALEX_ID"
 case "$PAGE_STATUS" in
-  30[0-9]\ */login) ;;
-  *) fail "expected a redirect to /login, got '$PAGE_STATUS'" ;;
+  30[0-9]\ "$EXPECTED_LOCATION") ;;
+  *) fail "expected a redirect to $EXPECTED_LOCATION, got '$PAGE_STATUS'" ;;
 esac
 ok
 

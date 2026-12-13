@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
+import { loginUrl } from '@/lib/redirect';
 import { getDb } from '@/lib/db';
 import { findUserById } from '@/lib/players';
 import { getPlayerProfile, parsePlayerId } from '@/lib/stats';
@@ -29,10 +30,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // matches. Malformed ids, unknown ids and the synthetic negative ids of legacy
 // name-only players all show 404.
 export default async function PlayerPage({ params }: Props) {
-  const session = await getSession();
-  if (!session) redirect('/login');
-
   const { id: rawId } = await params;
+  const session = await getSession();
+  if (!session) redirect(loginUrl(`/players/${rawId}`));
+
   const id = parsePlayerId(rawId);
   if (id === null) notFound();
 

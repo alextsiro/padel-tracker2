@@ -12,6 +12,19 @@ export function normalizeUsername(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
 }
 
+/**
+ * The one key that groups legacy free-text player names (#72): the name after
+ * normalizeUsername() (trimmed, inner whitespace collapsed to one space), then
+ * JavaScript toLowerCase(), which folds case for all of Unicode ("Ivy " and
+ * "ivy" share a key, and so do "Émile" and "émile"). SQLite LOWER() only folds
+ * ASCII, so legacy-name grouping must use this key in JavaScript, never SQL.
+ * Used by the legacy fallback in computeLeaderboard() and by
+ * backfillMatchPlayers() in lib/stats.ts, so both group names the same way.
+ */
+export function legacyNameKey(name: string): string {
+  return normalizeUsername(name).toLowerCase();
+}
+
 export function guestEmailFor(username: string): string {
   const slug =
     username

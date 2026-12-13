@@ -80,23 +80,29 @@ export async function POST(req: NextRequest) {
       userId = guestToClaim;
       // Claim the row only if it is still a guest: when two registrations
       // claim the same guest at once, the second must not overwrite the
-      // email and password the first one set.
+      // email and password the first one set. It must also not take an
+      // email (ignoring case) that another user got since the check above.
       const result = await db.execute({
         sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
-              WHERE id = ? AND is_guest = 1`,
-        args: [username, usernameKey, email, hashedPassword, userId],
+              WHERE id = ? AND is_guest = 1
+                AND NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?)`,
+        args: [username, usernameKey, email, hashedPassword, userId, email, userId],
       });
       if (result.rowsAffected === 0) {
         return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
       }
     } else {
-      // Insert only if no user took the key since the check above, so two
-      // registrations of case variants cannot both succeed.
+      // Insert only if no user took the key or the email (ignoring case)
+      // since the checks above, so two registrations of case variants
+      // cannot both succeed, and the loser gets 409 rather than hitting
+      // the case-sensitive UNIQUE constraint on email (500).
       const result = await db.execute({
         sql: `INSERT INTO users (username, username_key, email, password, is_guest)
               SELECT ?, ?, ?, ?, 0
-              WHERE NOT EXISTS (SELECT 1 FROM users WHERE username_key = ?)`,
-        args: [username, usernameKey, email, hashedPassword, usernameKey],
+              WHERE NOT EXISTS (
+                SELECT 1 FROM users WHERE username_key = ? OR LOWER(email) = LOWER(?)
+              )`,
+        args: [username, usernameKey, email, hashedPassword, usernameKey, email],
       });
       if (result.rowsAffected === 0) {
         return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });

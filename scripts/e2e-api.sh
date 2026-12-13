@@ -160,6 +160,25 @@ expect_status 201
 [ "$(json_get "j['username']")" = "Ana" ] || fail "username not trimmed; body: $BODY"
 ok
 
+# Two registrations at once whose emails differ only in case: exactly one
+# wins, the other gets 409 (not 500, and not a second account). No cookie
+# jar, so the session cookie stays untouched.
+STEP='register lets only one of two simultaneous case-variant emails succeed'
+RACE_DIR="$(mktemp -d)"
+curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' \
+  -d '{"username":"Racer One","email":"race@e2e.test","password":"password123"}' \
+  "$BASE/api/auth/register" >"$RACE_DIR/a" &
+RACE_A=$!
+curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' \
+  -d '{"username":"Racer Two","email":"RACE@e2e.test","password":"password123"}' \
+  "$BASE/api/auth/register" >"$RACE_DIR/b" &
+RACE_B=$!
+wait "$RACE_A" "$RACE_B" || true
+RACE_CODES="$(sort "$RACE_DIR/a" "$RACE_DIR/b" | tr '\n' ' ')"
+rm -rf "$RACE_DIR"
+[ "$(printf '%s' "$RACE_CODES" | tr -d '\n')" = "201 409 " ] || fail "expected one 201 and one 409, got: $RACE_CODES"
+ok
+
 STEP='register Alex'
 request POST /api/auth/register '{"username":"Alex","email":"alex@e2e.test","password":"password123"}'
 expect_status 201

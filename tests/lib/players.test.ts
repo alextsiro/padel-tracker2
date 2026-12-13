@@ -10,7 +10,6 @@ import {
   insertGuestStatement,
   lookupPlayer,
   normalizeUsername,
-  resolvePlayer,
   searchUsers,
 } from '../../lib/players';
 
@@ -59,6 +58,13 @@ describe('findOrCreatePlayer', () => {
     expect(String(row.rows[0].email)).toBe('guest+bob@players.local');
   });
 
+  it('normalises the name before reusing or creating a player', async () => {
+    expect(await findOrCreatePlayer(db, '  ALEX ')).toMatchObject({ id: alexId, created: false });
+    const cleo = await findOrCreatePlayer(db, '  Cleo   Day ');
+    expect(cleo).toMatchObject({ username: 'Cleo Day', created: true });
+    expect(await findOrCreatePlayer(db, 'cleo day')).toMatchObject({ id: cleo.id, created: false });
+  });
+
   it('rejects names that are too short or too long', async () => {
     await expect(findOrCreatePlayer(db, ' a ')).rejects.toThrow('at least 2');
     await expect(findOrCreatePlayer(db, 'x'.repeat(41))).rejects.toThrow('at most 40');
@@ -81,25 +87,6 @@ describe('lookups', () => {
 
   it('finds a user by id', async () => {
     expect(await findUserById(db, alexId)).toMatchObject({ username: 'Alex', is_guest: 0 });
-  });
-});
-
-describe('resolvePlayer', () => {
-  it('accepts a plain string', async () => {
-    expect((await resolvePlayer(db, 'ALEX')).id).toBe(alexId);
-  });
-
-  it('prefers a valid userId over the username', async () => {
-    expect((await resolvePlayer(db, { userId: alexId, username: 'Other' })).id).toBe(alexId);
-  });
-
-  it('falls back to the username when the userId is unknown', async () => {
-    expect((await resolvePlayer(db, { userId: 99999, username: 'alex' })).id).toBe(alexId);
-  });
-
-  it('throws on missing input', async () => {
-    await expect(resolvePlayer(db, null)).rejects.toThrow('Player is required');
-    await expect(resolvePlayer(db, { userId: 99999 })).rejects.toThrow('userId or username');
   });
 });
 
@@ -137,7 +124,7 @@ describe('lookupPlayer', () => {
     expect(await lookupPlayer(db, 'Mo Mo')).toMatchObject({ player: { id: owner.id } });
   });
 
-  it('throws the same errors as resolvePlayer', async () => {
+  it('rejects missing input and invalid names', async () => {
     await expect(lookupPlayer(db, null)).rejects.toThrow('Player is required');
     await expect(lookupPlayer(db, { userId: 99999 })).rejects.toThrow('userId or username');
     await expect(lookupPlayer(db, 'x')).rejects.toThrow('at least 2');

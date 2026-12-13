@@ -118,7 +118,7 @@ export default async function DashboardPage() {
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-bold text-white">Latest Matches</h2>
           {recentMatches.length > 0 && (
-            <Link href="/scoreboard" className="text-green-400 hover:text-green-300 text-sm font-medium transition">
+            <Link href="/matches" className="text-green-400 hover:text-green-300 text-sm font-medium transition">
               View all →
             </Link>
           )}

@@ -25,6 +25,8 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `JWT_SECRET` | Signs session tokens. Required in production (at least 32 characters, e.g. `openssl rand -base64 48`) | random per-process secret outside production (sessions end on restart) |
 | `ALLOWED_ORIGINS` | Comma-separated origins allowed to call `/api/*` cross-origin (for example a Flutter client on another host). Each entry needs a scheme, e.g. `https://example.com`; entries without one are ignored. The app's own origin always works. | none (same-origin only) |
 
+Production runs on Turso. Creating the database, setting these variables, importing an existing SQLite file, and backup and restore are described in [DEPLOYMENT.md](../DEPLOYMENT.md).
+
 ## Commands
 
 | Command | What it does |
@@ -63,6 +65,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
 | `public/app/` | Prebuilt Flutter web client served at `/app` |
+| `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, backup and restore |
 | `docs/agents/` | These reference files |
 
 ## Picking up an issue

@@ -79,6 +79,8 @@ describe('GET /api/leaderboard', () => {
   });
 
   it('returns an empty leaderboard for an empty database', async () => {
+    // Clear any rows another test added, so this test does not depend on order.
+    await db.batch(['DELETE FROM match_players', 'DELETE FROM matches', 'DELETE FROM users'], 'write');
     const res = await GET(await authed());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ leaderboard: [] });

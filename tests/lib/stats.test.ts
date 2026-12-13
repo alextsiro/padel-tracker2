@@ -130,10 +130,11 @@ describe('computeLeaderboard tie-breaks', () => {
   });
 
   it('breaks a points and set difference tie by sets for', async () => {
-    // Both 3 points and +1. Q: 1 set for. P: 3 sets for.
-    await play(['ForQ', 'ForQ2'], ['ForX1', 'ForX2'], [1, 0]);
-    await play(['ForP', 'ForP2'], ['ForX3', 'ForX4'], [3, 2]);
-    expect(await order(['ForP', 'ForQ'])).toEqual(['ForP', 'ForQ']);
+    // Both 3 points and +1. ForA: 1 set for. ForZ: 3 sets for. ForZ sorts
+    // after ForA by name, so only the sets-for level can put it first.
+    await play(['ForA', 'ForA2'], ['ForX1', 'ForX2'], [1, 0]);
+    await play(['ForZ', 'ForZ2'], ['ForX3', 'ForX4'], [3, 2]);
+    expect(await order(['ForZ', 'ForA'])).toEqual(['ForZ', 'ForA']);
   });
 
   it('breaks a full tie by player name', async () => {

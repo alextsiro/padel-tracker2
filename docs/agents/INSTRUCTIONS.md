@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-The app runs at http://localhost:3000. With no configuration it stores data in `data/padel.db`, created on first request.
+The app runs at http://localhost:3000. With no configuration it stores data in `data/padel.db`; the `data/` folder and the file are created on first request. For any local `file:` URL the app creates the missing parent folders.
 
 Environment variables (put them in `.env.local`, which is not committed; `.env.example` lists them all):
 

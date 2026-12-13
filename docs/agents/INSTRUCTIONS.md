@@ -47,6 +47,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 - Migration 1 (`001_initial_schema.ts`) is the schema as it was before versioned migrations. It also upgrades databases created by older code. A database that already has that schema gets version 1 recorded without running it.
 - Migration 2 (`002_username_key.ts`) adds `users.username_key`: `legacyNameKey()` of the username (trimmed, inner whitespace collapsed, JavaScript `toLowerCase()`, which folds case for all of Unicode, unlike SQLite `LOWER()`). It fills the key for existing users in JavaScript and adds an index and a trigger that refuses a user inserted without a key. Every code path that inserts a user or changes a username must set `username_key` too. Player lookups, guest creation and the register uniqueness check match on this key and pick the lowest id when several users share it (existing data may hold case variants, so the key is not UNIQUE).
   - Once migration 2 has run, builds from before #81 cannot insert users: they do not set `username_key`, so the trigger rejects the insert and register and guest creation return 500. To roll back to such a build, first drop the trigger: `DROP TRIGGER IF EXISTS users_username_key_required;`. Rows that build inserts get no key, so lookups cannot find them; if you later move forward again, recreate the trigger and fill the missing keys (re-running migration 2's `up` does both, for example after `DELETE FROM schema_migrations WHERE version = 2`).
+- Migration 3 (`003_device_pairing.ts`) adds two tables for watch pairing (#93). `device_pairings` holds one row per pairing: the SHA-256 of the device code (the code itself is never stored), the short `user_code` (UNIQUE), `user_id` (null until approved), `status` (`pending`, `approved`, `collected`) and `created_at` / `expires_at` in milliseconds since the epoch. `rate_limits` holds fixed-window counters (`key`, `window_start` in milliseconds, `count`) for `lib/rate-limit.ts`. Both are new tables created with `IF NOT EXISTS`, so `up` can run again, and older builds simply ignore them; rolling back needs no action. Logic is in `lib/device-pairing.ts`. Pairings are deleted a day after they expire, and rate-limit rows once their window has passed.
 - To change the schema, add the next numbered file (for example `002_add_match_location.ts`) exporting a `Migration` with the next `version`, and append it to the list in `lib/migrations/index.ts`. Migrations are imported statically because the Next.js build bundles server code; the folder is never read at runtime.
 - Never edit, renumber or remove a migration that has been merged. A version is recorded only after its `up` succeeds, so write `up` so that it can run again after failing part way through.
 
@@ -55,11 +56,12 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`) |
-| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]` |
+| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]` |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
+| `lib/device-pairing.ts`, `lib/rate-limit.ts`, `lib/client-ip.ts` | Watch pairing (device code flow), database-backed fixed-window rate limits, caller IP from proxy headers |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation, player profiles and legacy match backfill |
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |

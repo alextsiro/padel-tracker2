@@ -57,7 +57,7 @@ describe('migration 002: username key', () => {
     await addV1User('  Ann   LEE ');
     await addV1User('bob', 1);
 
-    expect(await runMigrations(db, migrations)).toEqual([2]);
+    expect(await runMigrations(db, migrations)).toEqual([2, 3]);
 
     expect(await keys()).toEqual([
       ['Émile', 'émile'],

@@ -44,12 +44,28 @@ export interface JWTPayload {
   userId: number;
   username: string;
   email: string;
+  /** True on tokens issued to a paired device (see signDeviceToken). */
+  device?: boolean;
 }
+
+/** Lifetime of a device token: a watch cannot log in again by itself. */
+export const DEVICE_TOKEN_LIFETIME = '180d';
 
 export async function signToken(payload: JWTPayload): Promise<string> {
   return await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('7d')
+    .sign(getJwtSecret());
+}
+
+/**
+ * A long-lived bearer token for a paired device (#93), carrying
+ * `device: true` so it can be told apart from a 7-day web session.
+ */
+export async function signDeviceToken(payload: Omit<JWTPayload, 'device'>): Promise<string> {
+  return await new SignJWT({ ...payload, device: true })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime(DEVICE_TOKEN_LIFETIME)
     .sign(getJwtSecret());
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
-import { SignJWT } from 'jose';
+import { SignJWT, decodeJwt } from 'jose';
 
 const cookieStore = new Map<string, string>();
 vi.mock('next/headers', () => ({
@@ -10,7 +10,7 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-import { getJwtSecret, getSession, signToken, verifyToken } from '../../lib/auth';
+import { getJwtSecret, getSession, signDeviceToken, signToken, verifyToken } from '../../lib/auth';
 import { withAuth } from '../../lib/middleware';
 
 const user = { userId: 7, username: 'Alex', email: 'alex@test.com' };
@@ -98,6 +98,24 @@ describe('tokens', () => {
   it('round-trips a signed payload', async () => {
     const token = await signToken(user);
     expect(await verifyToken(token)).toMatchObject(user);
+  });
+
+  it('gives web tokens a 7-day lifetime and no device claim', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    const claims = decodeJwt(await signToken(user));
+    expect(claims.device).toBeUndefined();
+    expect(claims.exp! - before).toBeGreaterThanOrEqual(7 * 86400 - 5);
+    expect(claims.exp! - before).toBeLessThanOrEqual(7 * 86400 + 5);
+  });
+
+  it('gives device tokens a 180-day lifetime and the device claim', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    const token = await signDeviceToken(user);
+    const claims = decodeJwt(token);
+    expect(claims.device).toBe(true);
+    expect(claims.exp! - before).toBeGreaterThanOrEqual(180 * 86400 - 5);
+    expect(claims.exp! - before).toBeLessThanOrEqual(180 * 86400 + 5);
+    expect(await verifyToken(token)).toMatchObject({ ...user, device: true });
   });
 
   it('rejects a tampered or malformed token', async () => {

@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Padel Tracker
 
-## Getting Started
+Padel Tracker records doubles padel matches between friends and keeps a leaderboard. Players register an account, log in, and enter match results (four players and the sets each team won). Players who have no account can be added by username as guest profiles.
 
-First, run the development server:
+It is a Next.js 16 (App Router) app written in TypeScript, storing data with libSQL in a local SQLite file or a Turso database. A prebuilt Flutter web client uses the same API and is served at `/app`.
+
+## Quick start
+
+Requires Node.js 22.
 
 ```bash
+npm ci
+mkdir -p data
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The database file is created on the first request, but the `data/` folder must already exist, so create it once as above (on Windows `cmd`, use `mkdir data`). The folder is ignored by git.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Common commands:
 
-## Learn More
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server on port 3000 |
+| `npm test` | Unit and integration tests (Vitest) |
+| `npm run test:coverage` | Tests with the 70% coverage gate |
+| `npm run typecheck` | TypeScript check |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build (`npm run start` serves it). In production set `JWT_SECRET`, see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md) |
 
-To learn more about Next.js, take a look at the following resources:
+On Windows, double-clicking `Start Padel Tracker.bat` in the repository root runs `npm run dev` from that folder and keeps the window open. Run `npm ci` and create the `data` folder once first.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Pages
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Path | Access | What it shows |
+|---|---|---|
+| `/` | Public | Landing page; signed-in users are redirected to `/dashboard` |
+| `/register` | Public | Create an account (username, email, password of at least 6 characters). Registering with the username of an existing guest profile claims that profile and its matches |
+| `/login` | Public | Sign in with email and password |
+| `/dashboard` | Signed in | Match and player totals, and the latest matches; redirects to `/login` otherwise |
+| `/matches/new` | Signed in | Record a match: pick or type four players and the sets won by each team |
+| `/scoreboard` | Public | Leaderboard and latest matches |
+| `/app` | Public | Flutter web client (static bundle in `public/app/`) |
 
-## Deploy on Vercel
+## API
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+All routes are under `/api` and return JSON. Errors have the shape `{ "error": "message" }`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Routes marked "auth" need a session: either the `auth_token` cookie set by login or register, or an `Authorization: Bearer <token>` header (used by the Flutter client). Without one they return `401`.
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password`, or claim the guest profile with that username; sets the session cookie and also returns the token |
+| `POST /api/auth/login` | No | Sign in with `email`, `password`; sets the session cookie and also returns the token. Guest profiles cannot sign in (`403`) |
+| `POST /api/auth/logout` | No | Clears the session cookie |
+| `GET /api/me` | Optional | The current user, or `{ "user": null }` |
+| `GET /api/users?q=&limit=` | Auth | Search players by username (default limit 20) |
+| `POST /api/users` | Auth | Find a player by `username`, or create a guest profile (`201` when created) |
+| `GET /api/matches` | Auth | The 50 most recent matches |
+| `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
+| `GET /api/leaderboard` | Auth | The computed leaderboard |
+
+`middleware.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
+
+## Flutter client
+
+`public/app/` holds a prebuilt Flutter web bundle, and `next.config.ts` rewrites `/app` to its `index.html`. Do not edit the bundle by hand. It is rebuilt with `npm run flutter:build`, which needs the Flutter SDK and the Flutter source in `padel_tracker_flutter/`; that source is not in this repository.
+
+## Project layout and contributing
+
+The repository layout, the workflow for picking up issues, and the code, testing and pull request rules are in [docs/agents/](docs/agents/):
+
+- [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md): setup, commands, environment variables, layout
+- [GUIDELINES.md](docs/agents/GUIDELINES.md): code style, branches, definition of done
+- [TESTING.md](docs/agents/TESTING.md): how tests are written and run

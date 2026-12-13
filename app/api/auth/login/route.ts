@@ -17,6 +17,14 @@ export async function POST(req: NextRequest) {
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
+    // The fields are typed as strings below, so check that at runtime: a
+    // number or object would otherwise reach bcrypt or SQL and return 500.
+    for (const field of ['email', 'password'] as const) {
+      const value = (body as Record<string, unknown>)[field];
+      if (value !== undefined && typeof value !== 'string') {
+        return NextResponse.json({ error: `${field} must be a string` }, { status: 400 });
+      }
+    }
     const { email, password } = body as { email?: string; password?: string };
 
     if (!email || !password) {

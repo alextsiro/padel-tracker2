@@ -233,6 +233,27 @@ LISTED="$(json_get "sorted((m['team1_player2'], m['recorded_by']) for m in j['ma
 [ "$LISTED" = "[('Bob', 'Alex'), ('Cara', 'Alex')]" ] || fail "expected two matches recorded by Alex, got $LISTED; body: $BODY"
 ok
 
+STEP='list matches pages newest first with total'
+request GET '/api/matches?page=1&pageSize=1'
+expect_status 200
+PAGE1="$(json_get "(j['total'], j['page'], j['pageSize'], [m['id'] for m in j['matches']])")"
+FIRST_ID="$(json_get "j['matches'][0]['id']")"
+request GET '/api/matches?page=2&pageSize=1'
+expect_status 200
+SECOND_ID="$(json_get "j['matches'][0]['id']")"
+[ "$PAGE1" = "(2, 1, 1, [$FIRST_ID])" ] || fail "unexpected first page $PAGE1; body: $BODY"
+[ "$FIRST_ID" -gt "$SECOND_ID" ] || fail "expected newest match ($FIRST_ID) before older ($SECOND_ID)"
+request GET '/api/matches?page=3&pageSize=1'
+expect_status 200
+[ "$(json_get "(j['total'], j['matches'])")" = '(2, [])' ] || fail "expected empty page past the end; body: $BODY"
+request GET '/api/matches?pageSize=500'
+expect_status 200
+[ "$(json_get "j['pageSize']")" = '50' ] || fail "expected pageSize capped at 50; body: $BODY"
+request GET '/api/matches?page=0'
+expect_status 400
+expect_body '"error"'
+ok
+
 STEP='leaderboard aggregates Alex to 2 matches / 2 wins'
 request GET /api/leaderboard
 expect_status 200

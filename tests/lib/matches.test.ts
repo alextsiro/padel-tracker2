@@ -2,8 +2,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import {
-  listRecentMatches,
+  listMatchesPage,
+  MAX_PAGE_SIZE,
   MatchInputError,
+  parsePagination,
   recordMatch,
   validateMatchInput,
   type MatchInput,
@@ -322,31 +324,114 @@ describe('recordMatch', () => {
   });
 });
 
-describe('listRecentMatches', () => {
+async function insertMatch(createdAt: string | null, createdBy = ids.Alex, sets = 1): Promise<number> {
+  const res = await db.execute({
+    sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, created_at)
+          VALUES ('Alex', 'Bob', 'Cara', 'Dana', ?, 0, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+    args: [sets, createdBy, createdAt],
+  });
+  return Number(res.lastInsertRowid);
+}
+
+describe('parsePagination', () => {
+  it('defaults to page 1 and 50 per page when both are missing', () => {
+    expect(parsePagination(null, null)).toEqual({ ok: true, pagination: { page: 1, pageSize: 50 } });
+  });
+
+  it('accepts whole numbers', () => {
+    expect(parsePagination('3', '10')).toEqual({ ok: true, pagination: { page: 3, pageSize: 10 } });
+    expect(parsePagination(' 2 ', null)).toEqual({ ok: true, pagination: { page: 2, pageSize: 50 } });
+  });
+
+  it('caps pageSize at the maximum', () => {
+    expect(parsePagination('1', '51')).toEqual({
+      ok: true,
+      pagination: { page: 1, pageSize: MAX_PAGE_SIZE },
+    });
+    expect(parsePagination(null, '1000')).toEqual({ ok: true, pagination: { page: 1, pageSize: 50 } });
+  });
+
+  it.each(['0', '-1', 'abc', '1.5', '', '1e3', '99999999999999999999'])(
+    'rejects page %j',
+    (page) => {
+      expect(parsePagination(page, null)).toEqual({
+        ok: false,
+        error: 'page must be a whole number of at least 1',
+      });
+    }
+  );
+
+  it.each(['0', '-5', 'ten', '2.5', ''])('rejects pageSize %j', (pageSize) => {
+    expect(parsePagination(null, pageSize)).toEqual({
+      ok: false,
+      error: 'pageSize must be a whole number of at least 1',
+    });
+  });
+});
+
+describe('listMatchesPage', () => {
+  it('returns an empty page and total 0 when there are no matches', async () => {
+    expect(await listMatchesPage(db, { page: 1, pageSize: 10 })).toEqual({
+      matches: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+    });
+  });
+
   it('returns matches newest first with the recorder username', async () => {
-    await db.batch(
-      [
-        {
-          sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, created_at)
-                VALUES ('Alex', 'Bob', 'Cara', 'Dana', 2, 0, ?, '2026-01-01 10:00:00')`,
-          args: [ids.Bob],
-        },
-        {
-          sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, created_at)
-                VALUES ('Alex', 'Cara', 'Bob', 'Dana', 1, 2, ?, '2026-02-01 10:00:00')`,
-          args: [ids.Cara],
-        },
-      ],
-      'write'
-    );
-    const rows = await listRecentMatches(db);
-    expect(rows.map((r) => [r.team1_sets, r.recorded_by])).toEqual([
+    await insertMatch('2026-01-01 10:00:00', ids.Bob, 2);
+    await insertMatch('2026-02-01 10:00:00', ids.Cara, 1);
+    const { matches, total } = await listMatchesPage(db, { page: 1, pageSize: 50 });
+    expect(total).toBe(2);
+    expect(matches.map((r) => [r.team1_sets, r.recorded_by])).toEqual([
       [1, 'Cara'],
       [2, 'Bob'],
     ]);
   });
 
-  it('returns at most 50 matches', async () => {
+  it('breaks created_at ties by id, newest id first', async () => {
+    const first = await insertMatch('2026-03-01 10:00:00');
+    const second = await insertMatch('2026-03-01 10:00:00');
+    const older = await insertMatch('2026-01-01 10:00:00');
+    const { matches } = await listMatchesPage(db, { page: 1, pageSize: 50 });
+    expect(matches.map((r) => Number(r.id))).toEqual([second, first, older]);
+  });
+
+  it('visits every match exactly once across pages, even with equal timestamps', async () => {
+    // 23 matches over 3 timestamps, inserted out of order, so most share a created_at.
+    const stamps = ['2026-01-02 09:00:00', '2026-01-01 09:00:00', '2026-01-03 09:00:00', '2026-01-02 09:00:00'];
+    const inserted: number[] = [];
+    for (let i = 0; i < 23; i++) inserted.push(await insertMatch(stamps[i % stamps.length]));
+
+    const seen: number[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const res = await listMatchesPage(db, { page, pageSize: 5 });
+      expect(res.total).toBe(23);
+      expect(res.matches.length).toBe(page < 5 ? 5 : 3);
+      seen.push(...res.matches.map((r) => Number(r.id)));
+    }
+    expect(seen).toHaveLength(23);
+    expect(new Set(seen).size).toBe(23);
+    expect([...seen].sort((a, b) => a - b)).toEqual([...inserted].sort((a, b) => a - b));
+
+    // The pages concatenated equal the full ordered list.
+    const all = await listMatchesPage(db, { page: 1, pageSize: 50 });
+    expect(all.matches.map((r) => Number(r.id))).toEqual(seen);
+  });
+
+  it('returns no matches but the real total for a page past the end', async () => {
+    await insertMatch(null);
+    await insertMatch(null);
+    expect(await listMatchesPage(db, { page: 3, pageSize: 2 })).toEqual({
+      matches: [],
+      total: 2,
+      page: 3,
+      pageSize: 2,
+    });
+  });
+
+  it('returns at most 50 matches and caps an oversized or invalid pageSize', async () => {
     await db.batch(
       Array.from({ length: 55 }, () => ({
         sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
@@ -355,6 +440,16 @@ describe('listRecentMatches', () => {
       })),
       'write'
     );
-    expect(await listRecentMatches(db)).toHaveLength(50);
+    const big = await listMatchesPage(db, { page: 1, pageSize: 500 });
+    expect(big.matches).toHaveLength(50);
+    expect(big.pageSize).toBe(50);
+    expect(big.total).toBe(55);
+
+    const second = await listMatchesPage(db, { page: 2, pageSize: 50 });
+    expect(second.matches).toHaveLength(5);
+
+    const clamped = await listMatchesPage(db, { page: 0, pageSize: 0 });
+    expect(clamped).toMatchObject({ page: 1, pageSize: 1 });
+    expect(clamped.matches).toHaveLength(1);
   });
 });

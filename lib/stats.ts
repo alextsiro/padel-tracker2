@@ -202,3 +202,172 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
   }
   return linked;
 }
+
+export type ProfileMatch = {
+  match_id: number;
+  created_at: string;
+  team: number;
+  team1_player1: string;
+  team1_player2: string;
+  team2_player1: string;
+  team2_player2: string;
+  team1_sets: number;
+  team2_sets: number;
+  result: 'win' | 'draw' | 'loss';
+  partner: { user_id: number; username: string } | null;
+};
+
+export type PartnerStats = {
+  user_id: number;
+  username: string;
+  matches_played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  win_percentage: number;
+};
+
+export type PlayerProfile = {
+  player: { id: number; username: string; is_guest: boolean };
+  stats: LeaderboardEntry;
+  recent_matches: ProfileMatch[];
+  most_frequent_partner: PartnerStats | null;
+  partners: PartnerStats[];
+};
+
+export const PROFILE_RECENT_MATCHES = 10;
+
+/**
+ * Parse a player id from a URL segment: a whole number, optionally negative,
+ * without leading zeros, `+` or decimals. Returns null when it is malformed.
+ */
+export function parsePlayerId(raw: string): number | null {
+  if (!/^-?[1-9]\d*$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+function resultFor(forSets: number, againstSets: number): 'win' | 'draw' | 'loss' {
+  if (forSets > againstSets) return 'win';
+  if (forSets < againstSets) return 'loss';
+  return 'draw';
+}
+
+/**
+ * One player's record, recent matches and per-partner results, or null when
+ * no user has this id. Only users (positive ids) have profiles: the synthetic
+ * negative ids of legacy name-only players change when the set of legacy
+ * names changes, so they return null too.
+ *
+ * The record is the player's own leaderboard entry, so the two always agree;
+ * a player with no matches gets an all-zero entry. Matches and partners come
+ * from match_players links, the same matches the leaderboard counts for a
+ * user. Never selects email or password.
+ */
+export async function getPlayerProfile(db: Client, userId: number): Promise<PlayerProfile | null> {
+  if (!Number.isSafeInteger(userId) || userId <= 0) return null;
+
+  const { rows: users } = await db.execute({
+    sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest FROM users WHERE id = ?`,
+    args: [userId],
+  });
+  if (users.length === 0) return null;
+  const player = {
+    id: Number(users[0].id),
+    username: String(users[0].username),
+    is_guest: Number(users[0].is_guest) === 1,
+  };
+
+  const leaderboard = await computeLeaderboard(db);
+  const stats: LeaderboardEntry = leaderboard.find((e) => e.user_id === player.id) ?? {
+    user_id: player.id,
+    player_name: player.username,
+    matches_played: 0,
+    wins: 0,
+    draws: 0,
+    losses: 0,
+    sets_for: 0,
+    sets_against: 0,
+    set_difference: 0,
+    win_percentage: 0,
+    points: 0,
+  };
+
+  // Every linked match of the player, newest first, with the teammate's link
+  // when there is one (a backfilled match with a repeated name has none).
+  const { rows } = await db.execute({
+    sql: `SELECT m.id as match_id, m.created_at, me.team,
+                 m.team1_player1, m.team1_player2, m.team2_player1, m.team2_player2,
+                 m.team1_sets, m.team2_sets,
+                 p.id as partner_id, p.username as partner_name
+          FROM match_players me
+          JOIN matches m ON m.id = me.match_id
+          LEFT JOIN match_players mp
+            ON mp.match_id = me.match_id AND mp.team = me.team AND mp.user_id != me.user_id
+          LEFT JOIN users p ON p.id = mp.user_id
+          WHERE me.user_id = ?
+          ORDER BY m.created_at DESC, m.id DESC`,
+    args: [player.id],
+  });
+
+  const matches: ProfileMatch[] = rows.map((r) => {
+    const team = Number(r.team);
+    const t1 = Number(r.team1_sets);
+    const t2 = Number(r.team2_sets);
+    return {
+      match_id: Number(r.match_id),
+      created_at: String(r.created_at),
+      team,
+      team1_player1: String(r.team1_player1),
+      team1_player2: String(r.team1_player2),
+      team2_player1: String(r.team2_player1),
+      team2_player2: String(r.team2_player2),
+      team1_sets: t1,
+      team2_sets: t2,
+      result: team === 1 ? resultFor(t1, t2) : resultFor(t2, t1),
+      partner:
+        r.partner_id === null
+          ? null
+          : { user_id: Number(r.partner_id), username: String(r.partner_name) },
+    };
+  });
+
+  const byPartner = new Map<number, PartnerStats>();
+  for (const m of matches) {
+    if (!m.partner) continue;
+    let p = byPartner.get(m.partner.user_id);
+    if (!p) {
+      p = {
+        user_id: m.partner.user_id,
+        username: m.partner.username,
+        matches_played: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        win_percentage: 0,
+      };
+      byPartner.set(p.user_id, p);
+    }
+    p.matches_played++;
+    if (m.result === 'win') p.wins++;
+    else if (m.result === 'loss') p.losses++;
+    else p.draws++;
+  }
+  // Most matches together first; ties go to more wins, then name.
+  const partners = [...byPartner.values()]
+    .map((p) => ({ ...p, win_percentage: (p.wins / p.matches_played) * 100 }))
+    .sort(
+      (a, b) =>
+        b.matches_played - a.matches_played ||
+        b.wins - a.wins ||
+        a.username.localeCompare(b.username)
+    );
+
+  return {
+    player,
+    stats,
+    recent_matches: matches.slice(0, PROFILE_RECENT_MATCHES),
+    most_frequent_partner: partners[0] ?? null,
+    partners,
+  };
+}

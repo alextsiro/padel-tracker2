@@ -50,14 +50,14 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 
 | Path | Contents |
 |---|---|
-| `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`) |
-| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard` |
+| `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`) |
+| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard`, `players/[id]` |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
-| `lib/stats.ts` | Leaderboard computation and legacy match backfill |
+| `lib/stats.ts` | Leaderboard computation, player profiles and legacy match backfill |
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |

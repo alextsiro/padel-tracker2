@@ -45,6 +45,17 @@ export default async function ScoreboardPage() {
     winRate: Math.round(s.win_percentage),
   }));
 
+  // Users link to their profile. Legacy name-only players have synthetic
+  // negative ids that are not lasting references, so they have no profile.
+  const playerName = (entry: { userId: number; name: string }) =>
+    entry.userId > 0 ? (
+      <Link href={`/players/${entry.userId}`} className="hover:text-green-400 hover:underline">
+        {entry.name}
+      </Link>
+    ) : (
+      entry.name
+    );
+
   const rankEmoji = (i: number) => i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}`;
 
   return (
@@ -127,7 +138,7 @@ export default async function ScoreboardPage() {
                     >
                       <td className="px-6 py-4 text-2xl">{rankEmoji(i)}</td>
                       <td className="px-6 py-4">
-                        <div className="font-bold text-white text-base">{entry.name}</div>
+                        <div className="font-bold text-white text-base">{playerName(entry)}</div>
                       </td>
                       <td className="px-4 py-4 text-center text-gray-300 font-medium">{entry.matches}</td>
                       <td className="px-4 py-4 text-center">
@@ -168,7 +179,7 @@ export default async function ScoreboardPage() {
                   <div className="flex items-center gap-3">
                     <div className="text-2xl">{rankEmoji(i)}</div>
                     <div>
-                      <div className="font-bold text-white">{entry.name}</div>
+                      <div className="font-bold text-white">{playerName(entry)}</div>
                       <div className="text-xs text-gray-500">{entry.matches} matches</div>
                     </div>
                   </div>

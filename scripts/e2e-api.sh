@@ -261,6 +261,45 @@ ALEX_STATS="$(json_get "[(x['matches_played'], x['wins']) for x in j['leaderboar
 [ "$ALEX_STATS" = '[(2, 2)]' ] || fail "expected [(matches_played, wins)] = [(2, 2)] for Alex, got $ALEX_STATS; body: $BODY"
 ok
 
+STEP='player profile matches the leaderboard entry and hides email'
+LEADER_ENTRY="$(json_get "[x for x in j['leaderboard'] if x['user_id'] == $ALEX_ID][0]")"
+request GET "/api/players/$ALEX_ID"
+expect_status 200
+[ "$(json_get "j['stats']")" = "$LEADER_ENTRY" ] || fail "profile stats differ from leaderboard entry $LEADER_ENTRY; body: $BODY"
+[ "$(json_get "len(j['recent_matches'])")" = '2' ] || fail "expected 2 recent matches; body: $BODY"
+[ "$(json_get "j['most_frequent_partner']['matches_played']")" = '1' ] || fail "expected a partner with 1 match; body: $BODY"
+if printf '%s' "$BODY" | grep -qi -e 'email' -e 'password' -e 'alex@e2e.test'; then
+  fail "profile leaks email or password; body: $BODY"
+fi
+ok
+
+STEP='player profile rejects an invalid id with 400 and an unknown id with 404'
+request GET /api/players/abc
+expect_status 400
+expect_body '"Invalid player id"'
+request GET /api/players/999999
+expect_status 404
+expect_body '"Player not found"'
+ok
+
+STEP='player profile page renders with the player name in the title and the scoreboard links to it'
+request GET "/players/$ALEX_ID"
+expect_status 200
+expect_body 'Recent matches'
+expect_body '<title>Alex | Padel Tracker</title>'
+request GET /scoreboard
+expect_status 200
+expect_body "href=\"/players/$ALEX_ID\""
+ok
+
+STEP='player profile page redirects to /login without a session'
+PAGE_STATUS="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 15 "$BASE/players/$ALEX_ID")"
+case "$PAGE_STATUS" in
+  30[0-9]\ */login) ;;
+  *) fail "expected a redirect to /login, got '$PAGE_STATUS'" ;;
+esac
+ok
+
 STEP='ALEX resolves to the same user id'
 request POST /api/users '{"username":"ALEX"}'
 expect_status 200

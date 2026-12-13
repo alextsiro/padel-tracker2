@@ -10,6 +10,11 @@ import { legacyNameKey } from '../players';
 // already hold users whose names differ only by case or spacing; lookups pick
 // the lowest id among them instead.
 //
+// The stored keys are computed with legacyNameKey() as it is today. Lookups
+// compute the key of the typed name with the current legacyNameKey(), so any
+// change to legacyNameKey() needs a new migration that recomputes
+// username_key for every user; otherwise old rows stop matching.
+//
 // Every step checks or only touches rows still missing their key, so `up` can
 // run again after failing part way through.
 

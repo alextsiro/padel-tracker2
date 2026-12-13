@@ -70,10 +70,17 @@ export async function POST(req: NextRequest) {
 
     if (guestToClaim != null) {
       userId = guestToClaim;
-      await db.execute({
-        sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0 WHERE id = ?`,
+      // Claim the row only if it is still a guest: when two registrations
+      // claim the same guest at once, the second must not overwrite the
+      // email and password the first one set.
+      const result = await db.execute({
+        sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
+              WHERE id = ? AND is_guest = 1`,
         args: [username, usernameKey, email, hashedPassword, userId],
       });
+      if (result.rowsAffected === 0) {
+        return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
+      }
     } else {
       // Insert only if no user took the key since the check above, so two
       // registrations of case variants cannot both succeed.

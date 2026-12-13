@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { getDb } from '@/lib/db';
-import { signToken } from '@/lib/auth';
+import { getJwtSecret, signToken } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,6 +14,10 @@ export async function POST(req: NextRequest) {
     if (password.length < 6) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
     }
+
+    // Fail on a misconfigured secret before writing, so no account is
+    // created for a request that then returns 500.
+    getJwtSecret();
 
     const db = await getDb();
 

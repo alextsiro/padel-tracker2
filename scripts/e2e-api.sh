@@ -8,7 +8,8 @@ BASE="http://127.0.0.1:$PORT"
 
 rm -f "$DB"
 export TURSO_DATABASE_URL="file:$DB"
-export JWT_SECRET="e2e-test-secret"
+# next start runs in production mode, which requires a secret of at least 32 characters.
+export JWT_SECRET="e2e-test-secret-0123456789abcdef0123456789"
 
 cd "$ROOT"
 npm run start -- -p "$PORT" >/tmp/padel-e2e-server.log 2>&1 &

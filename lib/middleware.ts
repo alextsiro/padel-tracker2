@@ -12,7 +12,14 @@ export async function withAuth(
   if (!token) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const user = await verifyToken(token);
+  let user;
+  try {
+    user = await verifyToken(token);
+  } catch (error) {
+    // Server misconfiguration (e.g. JWT_SECRET missing in production).
+    console.error(error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
   if (!user) {
     return NextResponse.json({ error: 'Invalid token' }, { status: 401 });
   }

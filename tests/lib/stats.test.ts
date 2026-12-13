@@ -146,9 +146,9 @@ describe('computeLeaderboard tie-breaks', () => {
 });
 
 describe('computeLeaderboard legacy synthetic ids', () => {
-  // The synthetic id for an unlinked name is the negated sum of its character
-  // codes, so anagrams such as "Amy" and "May" get the same id (#44).
-  it.fails('keeps two legacy names with the same synthetic id apart', async () => {
+  // The synthetic id used to be the negated sum of the name's character codes,
+  // so anagrams such as "Amy" and "May" were merged into one row (#44).
+  it('keeps two legacy names with the same synthetic id apart', async () => {
     await insertMatch(db, ['Amy', 'LegacyA', 'May', 'LegacyB'], [2, 0], ids.Alex);
     const board = await computeLeaderboard(db);
     expect(board.find((e) => e.player_name === 'Amy')).toMatchObject({
@@ -161,5 +161,38 @@ describe('computeLeaderboard legacy synthetic ids', () => {
       wins: 0,
       losses: 1,
     });
+  });
+
+  it('keeps names with the same character sum but different letters apart', async () => {
+    // "ad" and "bc" both sum to 197.
+    await insertMatch(db, ['ad', 'LegacyC', 'bc', 'LegacyD'], [1, 1], ids.Alex);
+    const board = await computeLeaderboard(db);
+    expect(board.find((e) => e.player_name === 'ad')).toMatchObject({ matches_played: 1, draws: 1 });
+    expect(board.find((e) => e.player_name === 'bc')).toMatchObject({ matches_played: 1, draws: 1 });
+  });
+
+  it('merges case variants of one legacy name into one row', async () => {
+    await insertMatch(db, ['CaseKim', 'LegacyE', 'LegacyF', 'LegacyG'], [2, 0], ids.Alex);
+    await insertMatch(db, ['casekim', 'LegacyE', 'LegacyF', 'LegacyG'], [0, 2], ids.Alex);
+    const board = await computeLeaderboard(db);
+    const kims = board.filter((e) => e.player_name.toLowerCase() === 'casekim');
+    expect(kims).toHaveLength(1);
+    expect(kims[0]).toMatchObject({ player_name: 'CaseKim', matches_played: 2, wins: 1, losses: 1 });
+  });
+
+  it('gives legacy names negative, distinct ids that are the same on every call', async () => {
+    const legacyIds = (board: Awaited<ReturnType<typeof computeLeaderboard>>) =>
+      Object.fromEntries(
+        board.filter((e) => e.user_id < 0).map((e) => [e.player_name.toLowerCase(), e.user_id])
+      );
+    const first = legacyIds(await computeLeaderboard(db));
+    const second = legacyIds(await computeLeaderboard(db));
+    expect(second).toEqual(first);
+    const values = Object.values(first);
+    expect(values.length).toBeGreaterThan(0);
+    expect(new Set(values).size).toBe(values.length);
+    // Ids follow the sorted order of the distinct lowercased names: -1, -2, ...
+    const sortedNames = Object.keys(first).sort((a, b) => (a < b ? -1 : 1));
+    expect(sortedNames.map((n) => first[n])).toEqual(sortedNames.map((_, i) => -(i + 1)));
   });
 });

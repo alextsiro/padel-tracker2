@@ -25,8 +25,20 @@ export async function GET(req: NextRequest) {
 /** Find or create a player by username (guest account if new). */
 export async function POST(req: NextRequest) {
   return withAuth(req, async () => {
-    const body = await req.json();
-    const username = normalizeUsername(String(body.username ?? ''));
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    // Valid JSON that is not an object (null, a string, an array) has no
+    // username field to read; reject it the same way.
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+
+    const { username: rawUsername } = body as { username?: unknown };
+    const username = normalizeUsername(String(rawUsername ?? ''));
 
     if (!username) {
       return NextResponse.json({ error: 'Username is required' }, { status: 400 });

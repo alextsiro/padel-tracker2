@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import bcrypt from 'bcryptjs';
-import type { Client } from '@libsql/client';
+import type { Client, InStatement } from '@libsql/client';
 
 export type PlayerRef = {
   id: number;
@@ -58,11 +58,8 @@ export async function findUserById(
   };
 }
 
-/** Find existing user by case-insensitive username, or create a guest player. */
-export async function findOrCreatePlayer(
-  db: Client,
-  username: string
-): Promise<PlayerRef & { created: boolean }> {
+/** Normalise a player name and check its length; throws a user-facing error. */
+function checkedPlayerName(username: string): string {
   const name = normalizeUsername(username);
   if (!name || name.length < 2) {
     throw new Error('Player name must be at least 2 characters');
@@ -70,6 +67,15 @@ export async function findOrCreatePlayer(
   if (name.length > 40) {
     throw new Error('Player name must be at most 40 characters');
   }
+  return name;
+}
+
+/** Find existing user by case-insensitive username, or create a guest player. */
+export async function findOrCreatePlayer(
+  db: Client,
+  username: string
+): Promise<PlayerRef & { created: boolean }> {
+  const name = checkedPlayerName(username);
 
   const existing = await findUserByUsername(db, name);
   if (existing) {
@@ -111,6 +117,98 @@ export async function findOrCreatePlayer(
   }
 }
 
+/** A guest player that does not exist yet and still has to be created. */
+export type NewGuest = { username: string; email: string };
+
+/** Result of looking up a player slot without writing anything. */
+export type PlayerLookup = { player: PlayerRef } | { guest: NewGuest };
+
+async function lookupPlayerByName(db: Client, username: string): Promise<PlayerLookup> {
+  const name = checkedPlayerName(username);
+
+  const existing = await findUserByUsername(db, name);
+  if (existing) return { player: existing };
+
+  // Same fallback as findOrCreatePlayer(): a guest email that is already
+  // taken resolves to the user who owns it.
+  const email = guestEmailFor(name);
+  const { rows } = await db.execute({
+    sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest FROM users WHERE email = ?`,
+    args: [email],
+  });
+  if (rows.length > 0) {
+    return {
+      player: {
+        id: Number(rows[0].id),
+        username: String(rows[0].username),
+        is_guest: Number(rows[0].is_guest),
+      },
+    };
+  }
+
+  return { guest: { username: name, email } };
+}
+
+/**
+ * Resolve a player slot like `resolvePlayer()`, but without creating a guest:
+ * an unknown name comes back as a `guest` to create later with
+ * `insertGuestStatement()`, for example inside the same write batch that uses it.
+ */
+export async function lookupPlayer(
+  db: Client,
+  input: PlayerInput | string | null | undefined
+): Promise<PlayerLookup> {
+  if (input == null) {
+    throw new Error('Player is required');
+  }
+
+  if (typeof input === 'string') {
+    return lookupPlayerByName(db, input);
+  }
+
+  if (typeof input.userId === 'number' && Number.isFinite(input.userId)) {
+    const byId = await findUserById(db, input.userId);
+    if (byId) return { player: byId };
+  }
+
+  if (input.username) {
+    return lookupPlayerByName(db, input.username);
+  }
+
+  throw new Error('Player must include userId or username');
+}
+
+/**
+ * Statement that creates the guest unless a user with the same name or guest
+ * email exists by then (another request may have created it meanwhile), so it
+ * never fails on the UNIQUE constraints.
+ */
+export async function insertGuestStatement(guest: NewGuest): Promise<InStatement> {
+  const hashed = await bcrypt.hash(randomUUID(), 10);
+  return {
+    sql: `INSERT INTO users (username, email, password, is_guest)
+          SELECT ?, ?, ?, 1
+          WHERE NOT EXISTS (
+            SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) OR email = ?
+          )`,
+    args: [guest.username, guest.email, hashed, guest.username, guest.email],
+  };
+}
+
+/**
+ * SQL expression (with its args) for the id of a guest's user row, found the
+ * same way as `lookupPlayer()`: by name first, then by guest email.
+ */
+export function guestIdExpression(guest: NewGuest): { sql: string; args: string[] } {
+  return {
+    sql: `COALESCE(
+            (SELECT id FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1),
+            (SELECT id FROM users WHERE email = ?)
+          )`,
+    args: [guest.username, guest.email],
+  };
+}
+
 export type PlayerInput =
   | { userId: number; username?: string }
   | { username: string; userId?: number };
@@ -140,6 +238,11 @@ export async function resolvePlayer(
   throw new Error('Player must include userId or username');
 }
 
+/** Escape LIKE wildcards so the term matches literally (use with ESCAPE '\'). */
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export async function searchUsers(
   db: Client,
   query: string,
@@ -161,17 +264,18 @@ export async function searchUsers(
     }));
   }
 
+  const escaped = escapeLike(q);
   const { rows } = await db.execute({
     sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
           FROM users
-          WHERE username LIKE ? COLLATE NOCASE
+          WHERE username LIKE ? ESCAPE '\\' COLLATE NOCASE
           ORDER BY
             CASE WHEN LOWER(username) = LOWER(?) THEN 0
-                 WHEN LOWER(username) LIKE LOWER(?) THEN 1
+                 WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
                  ELSE 2 END,
             username COLLATE NOCASE ASC
           LIMIT ?`,
-    args: [`%${q}%`, q, `${q}%`, capped],
+    args: [`%${escaped}%`, q, `${escaped}%`, capped],
   });
 
   return rows.map((r) => ({

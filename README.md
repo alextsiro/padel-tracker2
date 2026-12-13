@@ -10,11 +10,10 @@ Requires Node.js 22.
 
 ```bash
 npm ci
-mkdir -p data
 npm run dev
 ```
 
-Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The database file is created on the first request, but the `data/` folder must already exist, so create it once as above (on Windows `cmd`, use `mkdir data`). The folder is ignored by git.
+Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The `data/` folder and the database file are created on the first request. The folder is ignored by git.
 
 Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here.
 
@@ -29,7 +28,7 @@ Common commands:
 | `npm run lint` | ESLint |
 | `npm run build` | Production build (`npm run start` serves it). In production set `JWT_SECRET`, see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md) |
 
-On Windows, double-clicking `Start Padel Tracker.bat` in the repository root runs `npm run dev` from that folder and keeps the window open. Run `npm ci` and create the `data` folder once first.
+On Windows, double-clicking `Start Padel Tracker.bat` in the repository root runs `npm run dev` from that folder and keeps the window open. Run `npm ci` once first.
 
 ## Pages
 

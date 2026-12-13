@@ -173,6 +173,18 @@ expect_status 400
 expect_body '"Invalid JSON body"'
 ok
 
+STEP='register and login reject a field that is not a string with 400'
+request POST /api/auth/register '{"username":"u1","email":"u1@e2e.test","password":123}'
+expect_status 400
+expect_body '"password must be a string"'
+request POST /api/auth/login '{"email":"alex@e2e.test","password":123}'
+expect_status 400
+expect_body '"password must be a string"'
+request POST /api/auth/login '{"email":{"x":1},"password":"password123"}'
+expect_status 400
+expect_body '"email must be a string"'
+ok
+
 STEP='session cookie authenticates /api/me'
 request GET /api/me
 expect_status 200

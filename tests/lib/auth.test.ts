@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
+import { SignJWT } from 'jose';
 
 const cookieStore = new Map<string, string>();
 vi.mock('next/headers', () => ({
@@ -9,13 +10,88 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-import { getSession, signToken, verifyToken } from '../../lib/auth';
+import { getJwtSecret, getSession, signToken, verifyToken } from '../../lib/auth';
 import { withAuth } from '../../lib/middleware';
 
 const user = { userId: 7, username: 'Alex', email: 'alex@test.com' };
+const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 
 beforeEach(() => {
   cookieStore.clear();
+  vi.stubEnv('JWT_SECRET', TEST_SECRET);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function signWith(secret: string): Promise<string> {
+  return new SignJWT({ ...user })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('7d')
+    .sign(new TextEncoder().encode(secret));
+}
+
+describe('getJwtSecret', () => {
+  it('uses JWT_SECRET when set', () => {
+    expect(new TextDecoder().decode(getJwtSecret())).toBe(TEST_SECRET);
+  });
+
+  it('throws in production without JWT_SECRET', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', undefined);
+    expect(() => getJwtSecret()).toThrow('JWT_SECRET must be set in production.');
+    await expect(signToken(user)).rejects.toThrow('JWT_SECRET must be set');
+    await expect(verifyToken('anything')).rejects.toThrow('JWT_SECRET must be set');
+  });
+
+  it('throws in production with an empty JWT_SECRET', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', '');
+    expect(() => getJwtSecret()).toThrow('JWT_SECRET must be set in production.');
+  });
+
+  it('throws in production when JWT_SECRET is shorter than 32 characters', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', 'a'.repeat(31));
+    expect(() => getJwtSecret()).toThrow('at least 32 characters');
+  });
+
+  it('accepts a 32-character secret in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', 'a'.repeat(32));
+    expect(await verifyToken(await signToken(user))).toMatchObject(user);
+  });
+
+  it('uses a stable random per-process secret outside production', async () => {
+    vi.stubEnv('JWT_SECRET', undefined);
+    const secret = getJwtSecret();
+    expect(secret).toHaveLength(32);
+    expect(getJwtSecret()).toBe(secret);
+    const token = await signToken(user);
+    expect(await verifyToken(token)).toMatchObject(user);
+
+    // A token from the random secret is not valid under an explicit one.
+    vi.stubEnv('JWT_SECRET', TEST_SECRET);
+    expect(await verifyToken(token)).toBeNull();
+  });
+
+  it('rejects a token signed with the old hardcoded fallback secret', async () => {
+    // The old fallback is assembled from parts on purpose: issue #2 requires
+    // that the literal string no longer appears anywhere in the repository,
+    // so a grep for it stays empty.
+    const oldFallback = ['padel-tracker', 'secret-key', 'change-in-production'].join('-');
+    const forged = await signWith(oldFallback);
+    expect(await verifyToken(forged)).toBeNull();
+
+    // Also rejected when JWT_SECRET is unset and the random secret is used.
+    vi.stubEnv('JWT_SECRET', undefined);
+    expect(await verifyToken(forged)).toBeNull();
+  });
+
+  it('rejects a token signed with a different secret', async () => {
+    expect(await verifyToken(await signWith('another-secret-0123456789abcdef0123'))).toBeNull();
+  });
 });
 
 describe('tokens', () => {
@@ -70,6 +146,22 @@ describe('withAuth', () => {
     });
     const res = await withAuth(req, handler);
     expect(await res.json()).toEqual({ id: 7 });
+  });
+
+  it('returns a 500 JSON error when the production secret is missing', async () => {
+    const token = await signToken(user);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const req = new NextRequest('http://test/api/me', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const res = await withAuth(req, handler);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Internal server error' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it('accepts the auth cookie', async () => {

@@ -244,6 +244,17 @@ expect_status 201
 DANA_ID="$(json_get "j['id']")"
 ok
 
+STEP='names made only of invisible characters are rejected with 400 (#91)'
+request POST /api/users '{"username":"\u200b\u200b"}'
+expect_status 400
+expect_body '"Player name must be at least 2 characters"'
+request POST /api/auth/register '{"username":"\u200b\u2060\ufeff","email":"invisible@e2e.test","password":"password123"}'
+expect_status 400
+expect_body '"Username must be at least 2 characters"'
+request POST /api/users '{"username":"Zo\u00eb"}'
+expect_status 201
+ok
+
 STEP='record match with linked players'
 request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"username\":\"Dana\"},\"team1_sets\":2,\"team2_sets\":1}"
 expect_status 201
@@ -481,6 +492,41 @@ for path in /api/watch/summary /api/watch/players; do
   NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
   [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for $path without a session, got $NOAUTH"
 done
+ok
+
+STEP='device pairing: code, pending, approve, token once'
+request POST /api/device/code
+expect_status 200
+[ "$(json_get "(j['verification_path'], j['expires_in'], j['interval'], len(j['user_code']))")" = "('/link', 600, 5, 6)" ] \
+  || fail "unexpected pairing response; body: $BODY"
+DEVICE_CODE="$(json_get "j['device_code']")"
+USER_CODE="$(json_get "j['user_code']")"
+request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
+expect_status 428
+expect_body '"authorization_pending"'
+NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Content-Type: application/json' \
+  -d "{\"user_code\":\"$USER_CODE\"}" "$BASE/api/device/approve")"
+[ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for approve without a session, got $NOAUTH"
+request POST /api/device/approve '{"user_code":"ZZZZZY"}'
+expect_status 404
+request POST /api/device/approve "{\"user_code\":\"$USER_CODE\"}"
+expect_status 200
+request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
+expect_status 200
+[ "$(json_get "j['username']")" = 'Alex' ] || fail "device token is not Alex's; body: $BODY"
+DEVICE_TOKEN="$(json_get "j['token']")"
+request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
+expect_status 410
+ok
+
+STEP='device token authenticates /api/me and POST /api/matches'
+ME="$(curl -s --max-time 15 -H "Authorization: Bearer $DEVICE_TOKEN" "$BASE/api/me")"
+printf '%s' "$ME" | grep -q "\"userId\":$ALEX_ID" || fail "device token not accepted by /api/me; body: $ME"
+REC="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $DEVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":2,\"team2_sets\":1}" \
+  "$BASE/api/matches")"
+[ "$REC" = '201' ] || fail "expected HTTP 201 for POST /api/matches with the device token, got $REC"
 ok
 
 STEP='CORS preflight allows the configured origin'

@@ -21,7 +21,7 @@ const CLIENT_ID_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS idx_matches_client_id
   ON matches(created_by, client_id)`;
 
 export const matchClientId: Migration = {
-  version: 3,
+  version: 4,
   name: 'match client id',
 
   async up(client: Client) {

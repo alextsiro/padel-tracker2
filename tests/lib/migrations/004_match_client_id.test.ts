@@ -6,15 +6,15 @@ import { createClient, type Client, type InStatement } from '@libsql/client';
 import { migrations, runMigrations } from '@/lib/migrations';
 import { initialSchema } from '@/lib/migrations/001_initial_schema';
 import { usernameKey } from '@/lib/migrations/002_username_key';
-import { matchClientId } from '@/lib/migrations/003_match_client_id';
+import { matchClientId } from '@/lib/migrations/004_match_client_id';
 import { schemaSnapshot } from '../../helpers';
 
 let db: Client;
 let url: string;
 
-/** A database at schema version 2: the schema before matches.client_id existed. */
+/** A database at schema version 2, so migrations 3 and 4 both run on it. */
 beforeEach(async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'padel-003-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'padel-004-test-'));
   url = `file:${join(dir, 'test.db')}`;
   db = createClient({ url });
   await runMigrations(db, [initialSchema, usernameKey]);
@@ -46,7 +46,7 @@ async function addKeyedMatch(createdBy: number, clientId: string | null): Promis
 }
 
 async function freshSchema(): Promise<string[]> {
-  const dir = mkdtempSync(join(tmpdir(), 'padel-003-fresh-'));
+  const dir = mkdtempSync(join(tmpdir(), 'padel-004-fresh-'));
   const fresh = createClient({ url: `file:${join(dir, 'test.db')}` });
   await runMigrations(fresh, migrations);
   const schema = await schemaSnapshot(fresh);
@@ -54,16 +54,16 @@ async function freshSchema(): Promise<string[]> {
   return schema;
 }
 
-describe('migration 003: match client id', () => {
-  it('is the third shipped migration', () => {
-    expect(migrations[2]).toBe(matchClientId);
-    expect(matchClientId.version).toBe(3);
+describe('migration 004: match client id', () => {
+  it('is the fourth shipped migration', () => {
+    expect(migrations[3]).toBe(matchClientId);
+    expect(matchClientId.version).toBe(4);
   });
 
   it('adds the column and unique index on a version 2 database, keeping matches', async () => {
     const id = await addV2Match(1);
 
-    expect(await runMigrations(db, migrations)).toEqual([3]);
+    expect(await runMigrations(db, migrations)).toEqual([3, 4]);
 
     const { rows } = await db.execute(`SELECT id, client_id FROM matches`);
     expect(rows.map((r) => [Number(r.id), r.client_id])).toEqual([[id, null]]);

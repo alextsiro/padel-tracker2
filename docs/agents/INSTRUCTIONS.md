@@ -47,7 +47,8 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 - Migration 1 (`001_initial_schema.ts`) is the schema as it was before versioned migrations. It also upgrades databases created by older code. A database that already has that schema gets version 1 recorded without running it.
 - Migration 2 (`002_username_key.ts`) adds `users.username_key`: `legacyNameKey()` of the username (trimmed, inner whitespace collapsed, JavaScript `toLowerCase()`, which folds case for all of Unicode, unlike SQLite `LOWER()`). It fills the key for existing users in JavaScript and adds an index and a trigger that refuses a user inserted without a key. Every code path that inserts a user or changes a username must set `username_key` too. Player lookups, guest creation and the register uniqueness check match on this key and pick the lowest id when several users share it (existing data may hold case variants, so the key is not UNIQUE).
   - Once migration 2 has run, builds from before #81 cannot insert users: they do not set `username_key`, so the trigger rejects the insert and register and guest creation return 500. To roll back to such a build, first drop the trigger: `DROP TRIGGER IF EXISTS users_username_key_required;`. Rows that build inserts get no key, so lookups cannot find them; if you later move forward again, recreate the trigger and fill the missing keys (re-running migration 2's `up` does both, for example after `DELETE FROM schema_migrations WHERE version = 2`).
-- Migration 3 (`003_match_client_id.ts`) adds `matches.client_id`, the optional idempotency key of `POST /api/matches` (#95), and the unique index `idx_matches_client_id` on `(created_by, client_id)`, so a key can be used once per user. Matches without a key keep `NULL`, which never collides. `submitMatch()` in `lib/matches.ts` relies on the index: of two concurrent submissions with the same key, the second write fails on it and the first match is returned. `listMatchesPage()` lists its columns instead of `m.*` so the key stays out of `GET /api/matches`. Rolling back to a build from before #95 is safe: it ignores the column and inserts `NULL`.
+- Migration 3 (`003_device_pairing.ts`) adds two tables for watch pairing (#93). `device_pairings` holds one row per pairing: the SHA-256 of the device code (the code itself is never stored), the short `user_code` (UNIQUE), `user_id` (null until approved), `status` (`pending`, `approved`, `collected`) and `created_at` / `expires_at` in milliseconds since the epoch. `rate_limits` holds fixed-window counters (`key`, `window_start` in milliseconds, `count`) for `lib/rate-limit.ts`. Both are new tables created with `IF NOT EXISTS`, so `up` can run again, and older builds simply ignore them; rolling back needs no action. Logic is in `lib/device-pairing.ts`. Pairings are deleted a day after they expire, and rate-limit rows once their window has passed.
+- Migration 4 (`004_match_client_id.ts`) adds `matches.client_id`, the optional idempotency key of `POST /api/matches` (#95), and the unique index `idx_matches_client_id` on `(created_by, client_id)`, so a key can be used once per user. Matches without a key keep `NULL`, which never collides. `submitMatch()` in `lib/matches.ts` relies on the index: of two concurrent submissions with the same key, the second write fails on it and the first match is returned. `listMatchesPage()` lists its columns instead of `m.*` so the key stays out of `GET /api/matches`. Rolling back to a build from before #95 is safe: it ignores the column and inserts `NULL`.
 - To change the schema, add the next numbered file (for example `002_add_match_location.ts`) exporting a `Migration` with the next `version`, and append it to the list in `lib/migrations/index.ts`. Migrations are imported statically because the Next.js build bundles server code; the folder is never read at runtime.
 - Never edit, renumber or remove a migration that has been merged. A version is recorded only after its `up` succeeds, so write `up` so that it can run again after failing part way through.
 
@@ -56,11 +57,12 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`) |
-| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch) |
+| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch) |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
+| `lib/device-pairing.ts`, `lib/rate-limit.ts`, `lib/client-ip.ts` | Watch pairing (device code flow), database-backed fixed-window rate limits, caller IP from proxy headers |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation, player profiles, the watch summary and player list, and legacy match backfill |
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |
@@ -70,6 +72,53 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `public/app/` | Prebuilt Flutter web client served at `/app` |
 | `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, backup and restore |
 | `docs/agents/` | These reference files |
+| `garmin/` | Garmin Connect IQ watch app in Monkey C (see [Garmin watch app](#garmin-watch-app)) |
+
+## Garmin watch app
+
+The watch app is a Garmin Connect IQ **watch app** written in Monkey C, kept in `garmin/`. Code rules are in [GUIDELINES.md](GUIDELINES.md#garmin-watch-app) and test rules in [TESTING.md](TESTING.md#garmin-watch-app-tests).
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| `garmin/manifest.xml` | App id, type (`watch-app`), target devices, minimum API level, permissions (`Communications`) |
+| `garmin/monkey.jungle` | Build configuration: points the compiler at the manifest, `source/` and `resources/` |
+| `garmin/source/` | Monkey C source, one class per file. Logic classes are kept apart from `WatchUi` views and delegates |
+| `garmin/resources/` | Strings (`resources/strings`), launcher icon, layouts, `properties.xml` and `settings.xml` (the `serverUrl` setting) |
+| `garmin/tests/` | Run No Evil unit tests (`(:test)` functions) |
+
+The scaffold issue (#96) creates this layout and adds `garmin/README.md` with how to build and sideload the app on a developer machine.
+
+### Building and testing
+
+The Connect IQ SDK and simulator cannot be installed in the sprint environment, so agents cannot run `monkeyc` or the tests locally. Agents rely on the **Garmin watch app** CI job, which builds the app for every target device and runs the unit tests in the simulator. Push the branch, open the pull request and read that check's log. A pull request that touches `garmin/` is merged only when the **Garmin watch app** check is green; never merge it on the strength of a local review alone.
+
+### Target devices
+
+Default targets, used in `manifest.xml` and built in CI:
+
+- `fenix7`, `fenix7s`, `fenix7x`
+- `epix2`
+- `fr255`, `fr265`, `fr955`, `fr965`
+- `venu2`, `venu3`
+- Venu 4 (both case sizes)
+- `vivoactive5`
+
+Minimum Connect IQ API level: **4.0.0**.
+
+These device ids were written from memory. The scaffold issue (#96) confirms each one against the Connect IQ SDK's device list when it sets up CI and corrects this list if an id differs. The Venu 4 ids are deliberately not written here because they are unverified; #96 adds them. The repository owner can change the device list and the minimum API level; agents do not change them unless an issue asks for it.
+
+## Labels
+
+Every issue has one `agent:` role label and one or more `area:` labels.
+
+| Kind | Labels |
+|---|---|
+| Roles | `agent:backend`, `agent:frontend`, `agent:testing`, `agent:infra`, `agent:docs`, `agent:garmin` |
+| Areas | `area:auth`, `area:ci`, `area:db`, `area:flutter`, `area:garmin`, `area:matches`, `area:players`, `area:stats`, `area:ui` |
+
+`agent:garmin` and `area:garmin` are for work on the watch app in `garmin/`. Changes to the API that the watch uses stay `agent:backend`.
 
 ## Picking up an issue
 

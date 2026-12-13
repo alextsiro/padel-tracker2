@@ -216,6 +216,66 @@ describe('POST /api/auth/register', () => {
     expect(rows[0].username_key).toBe('guesty');
   });
 
+  it('lets only one of two simultaneous registrations claim the same guest', async () => {
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Twin', 'twin', 'guest+twin@players.local', 'x'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+
+    const attempts = [
+      { username: 'Twin', email: 'twin1@test.com', password: 'secret-one' },
+      { username: 'twin', email: 'twin2@test.com', password: 'secret-two' },
+    ];
+    const responses = await Promise.all(attempts.map((a) => register(post('/api/auth/register', a))));
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    const winner = responses.findIndex((r) => r.status === 201);
+    const loser = 1 - winner;
+    expect(await responses[loser].json()).toEqual({ error: 'Username or email already taken' });
+    expect((await responses[winner].json()).userId).toBe(guestId);
+
+    // The account the winner created keeps the winner's email and password.
+    const { rows } = await db.execute({
+      sql: 'SELECT email, password, is_guest FROM users WHERE id = ?',
+      args: [guestId],
+    });
+    expect(rows[0].email).toBe(attempts[winner].email);
+    expect(Number(rows[0].is_guest)).toBe(0);
+    expect(await bcrypt.compare(attempts[winner].password, String(rows[0].password))).toBe(true);
+    expect(await userRow(attempts[loser].email)).toBeUndefined();
+  });
+
+  it('returns 409 when the guest is claimed between the check and the update', async () => {
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Late', 'late', 'guest+late@players.local', 'x'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+    // Another registration claimed the guest after this one checked it.
+    const execute = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation((async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('UPDATE users SET username')) {
+        await execute({
+          sql: `UPDATE users SET email = ?, password = ?, is_guest = 0 WHERE id = ?`,
+          args: ['late@test.com', 'first-hash', guestId],
+        });
+      }
+      return execute(stmt);
+    }) as Client['execute']);
+
+    const res = await register(
+      post('/api/auth/register', { username: 'late', email: 'late2@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+    const row = await userRow('late@test.com');
+    expect(Number(row.id)).toBe(guestId);
+    expect(row.password).toBe('first-hash');
+    expect(await userRow('late2@test.com')).toBeUndefined();
+  });
+
   it('stores the Unicode-aware name key of a new account', async () => {
     const res = await register(
       post('/api/auth/register', { username: 'ZOË  Lee', email: 'zoe@test.com', password: 'secret1' })

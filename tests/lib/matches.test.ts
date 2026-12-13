@@ -165,6 +165,25 @@ describe('recordMatch', () => {
     ]);
   });
 
+  it('records several matches in parallel, each with its own four links', async () => {
+    const results = await Promise.all(
+      [2, 3, 4, 5, 6].map((sets) => recordMatch(db, input({ team1Sets: sets }), ids.Alex))
+    );
+    expect(new Set(results.map((r) => r.matchId)).size).toBe(5);
+    for (const { matchId } of results) {
+      const links = await db.execute({
+        sql: 'SELECT COUNT(*) AS n FROM match_players WHERE match_id = ?',
+        args: [matchId],
+      });
+      expect(Number(links.rows[0].n)).toBe(4);
+    }
+    const sets = await db.execute('SELECT id, team1_sets FROM matches ORDER BY id');
+    expect(sets.rows.map((r) => [r.id, r.team1_sets])).toEqual(
+      results.map((r, i) => [r.matchId, i + 2])
+    );
+    expect(await count('match_players')).toBe(20);
+  });
+
   it('creates a guest for an unknown player name', async () => {
     const result = await recordMatch(db, input({ team2_player2: 'Newcomer' }), ids.Alex);
     const guest = await db.execute(`SELECT id, is_guest FROM users WHERE username = 'Newcomer'`);
@@ -186,10 +205,7 @@ describe('recordMatch', () => {
   });
 
   it('uses a generic message when player resolution throws a non-Error', async () => {
-    const failing = {
-      ...db,
-      execute: () => Promise.reject('boom'),
-    } as unknown as Client;
+    const failing = { execute: () => Promise.reject('boom') } as unknown as Client;
     const err = await recordMatch(failing, input(), ids.Alex).catch((e) => e);
     expect(err).toBeInstanceOf(MatchInputError);
     expect(err.message).toBe('Invalid player');

@@ -82,7 +82,7 @@ export function validateMatchInput(body: unknown): MatchValidation {
 /**
  * Resolve the four players (creating guests for new names), check they are
  * four different people, then write the match and its four player links in
- * one write transaction. Throws `MatchInputError` for bad players; any other
+ * one atomic write batch. Throws `MatchInputError` for bad players; any other
  * error is a database failure and leaves nothing behind.
  */
 export async function recordMatch(
@@ -114,43 +114,41 @@ export async function recordMatch(
     { player: p22, team: 2, position: 2 },
   ];
 
-  const tx = await db.transaction('write');
-  try {
-    const result = await tx.execute({
-      sql: `INSERT INTO matches
-            (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      args: [
-        p11.username,
-        p12.username,
-        p21.username,
-        p22.username,
-        input.team1Sets,
-        input.team2Sets,
-        createdBy,
-      ],
-    });
-    const matchId = Number(result.lastInsertRowid);
+  // One write batch runs as a single transaction: if any link fails, the
+  // match row is rolled back too. It also stays on the client's own
+  // connection, unlike an interactive transaction, so concurrent requests on
+  // a local file database do not hit SQLITE_BUSY. The links cannot use
+  // last_insert_rowid() (it changes after the first link), so they take the
+  // newest match id, which the write lock keeps stable within the batch.
+  const results = await db.batch(
+    [
+      {
+        sql: `INSERT INTO matches
+              (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          p11.username,
+          p12.username,
+          p21.username,
+          p22.username,
+          input.team1Sets,
+          input.team2Sets,
+          createdBy,
+        ],
+      },
+      ...links.map((link) => ({
+        sql: `INSERT INTO match_players (match_id, user_id, team, position)
+              VALUES ((SELECT MAX(id) FROM matches), ?, ?, ?)`,
+        args: [link.player.id, link.team, link.position],
+      })),
+    ],
+    'write'
+  );
 
-    await tx.batch(
-      links.map((link) => ({
-        sql: `INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)`,
-        args: [matchId, link.player.id, link.team, link.position],
-      }))
-    );
-
-    await tx.commit();
-
-    return {
-      matchId,
-      players: players.map((p) => ({ id: p.id, username: p.username })),
-    };
-  } catch (err) {
-    await tx.rollback().catch(() => {});
-    throw err;
-  } finally {
-    tx.close();
-  }
+  return {
+    matchId: Number(results[0].lastInsertRowid),
+    players: players.map((p) => ({ id: p.id, username: p.username })),
+  };
 }
 
 /** The 50 most recent matches with the username of whoever recorded each. */

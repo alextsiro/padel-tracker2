@@ -51,7 +51,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`) |
-| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard`, `players/[id]` |
+| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]` |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |

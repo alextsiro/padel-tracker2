@@ -1,0 +1,66 @@
+# Padel Tracker watch app (Garmin Connect IQ)
+
+A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. For now it is a scaffold: a main menu with placeholder entries (New match, Leaderboard, My stats, Link watch).
+
+Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `manifest.xml` | App id, type `watch-app`, target devices, minimum API level 4.0.0, `Communications` permission |
+| `monkey.jungle` | Build configuration (`source/` and `tests/` as source paths, `resources/`) |
+| `source/` | Monkey C classes, one per file. `ServerConfig` holds logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
+| `resources/` | Strings, launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
+| `tests/` | Run No Evil unit tests (`(:test)` functions) |
+| `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
+
+## Building on a developer machine
+
+1. Install the [Connect IQ SDK Manager](https://developer.garmin.com/connect-iq/sdk/), sign in with a Garmin account, and download an SDK (CI uses 9.3.0) plus the device files for the target devices. Visual Studio Code with the **Monkey C** extension is the easiest editor.
+2. Create a developer key once and keep it outside the repository (`*.der` and `*.pem` are git-ignored, but never commit a key anyway):
+
+   ```sh
+   openssl genrsa -out ~/garmin/developer_key.pem 4096
+   openssl pkcs8 -topk8 -inform PEM -outform DER -nocrypt \
+     -in ~/garmin/developer_key.pem -out ~/garmin/developer_key.der
+   ```
+
+3. Build for one device, from this folder:
+
+   ```sh
+   monkeyc -f monkey.jungle -d fenix7 -o bin/PadelTracker.prg -y ~/garmin/developer_key.der
+   ```
+
+4. Run it in the simulator: start `connectiq` (the simulator), then `monkeydo bin/PadelTracker.prg fenix7`.
+5. Run the unit tests: build with `-t` added to the `monkeyc` command, then `monkeydo bin/PadelTracker.prg fenix7 -t`. The last line of the output is `PASSED` or `FAILED`.
+
+To build and test everything the way CI does: `ci/build-and-test.sh ~/garmin/developer_key.der fenix7` (needs `Xvfb`, or drop it and run with a real display).
+
+Build output goes to `bin/` and is git-ignored, like `*.prg` and `*.iq`.
+
+## Sideloading on a watch
+
+1. Build for your watch's device id (see `manifest.xml`), for example `-d fr965`.
+2. Connect the watch over USB. It shows up as a drive (on newer models use an MTP tool such as OpenMTP on macOS).
+3. Copy the `.prg` file to `GARMIN/APPS/` on the watch and disconnect it. The app appears in the watch's app list.
+
+A sideloaded app cannot be configured from Garmin Connect; for the settings below, test in the simulator (**File > Edit Persistent Storage > Edit Application.Properties data**) or install through the Connect IQ store (beta app).
+
+## Setting the server URL
+
+The app never hardcodes a server. It reads the `serverUrl` setting (`ServerConfig.serverUrl()`), for example `https://padel.example.com`; trailing slashes are removed.
+
+- **Installed from the Connect IQ store:** open the Garmin Connect app on the phone, go to the watch, **Activities & Apps** (or **Connect IQ Apps**), **Padel Tracker**, **Settings**, and fill in **Server URL**.
+- **Simulator:** **File > Edit Persistent Storage > Edit Application.Properties data**, or **Settings > App Settings Editor** in the SDK's tools.
+
+## CI
+
+The **Garmin watch app** job in `.github/workflows/ci.yml` runs on pull requests that change `garmin/` or the workflow. It generates a throwaway developer key with `openssl` (never stored), builds the app with `monkeyc` for every device in `manifest.xml` and runs the unit tests in the simulator on `fenix7`.
+
+### Where the SDK comes from
+
+The job runs inside the public Docker image [`ghcr.io/matco/connectiq-tester`](https://github.com/matco/connectiq-tester) (the image behind the [matco/action-connectiq-tester](https://github.com/matco/action-connectiq-tester) GitHub Action). It bundles the Connect IQ SDK, the device files, the fonts and the simulator, so CI needs no Garmin account and no secrets.
+
+- Pinned version: tag `v2.11.0`, by digest `sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f` (Connect IQ SDK 9.3.0, device files from 2026-11-19). To upgrade, pick a newer tag, look up its digest and update `CIQ_IMAGE` in the workflow.
+- Licence: the image's scripts are public domain (the Unlicense). The SDK, device files and fonts inside it are Garmin's property, under the [Connect IQ SDK licence agreement](https://developer.garmin.com/connect-iq/sdk/); the maintainer republishes them for testing. We only use them to build and test this app in CI. If the owner prefers to use only an SDK they downloaded themselves, replace the image with one built from that download.

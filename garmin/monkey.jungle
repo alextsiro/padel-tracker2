@@ -1,0 +1,7 @@
+project.manifest = manifest.xml
+
+# Run No Evil tests live in tests/. Functions annotated (:test) are only
+# compiled when monkeyc runs with --unit-test (-t), so they never reach a
+# release build.
+base.sourcePath = source;tests
+base.resourcePath = resources

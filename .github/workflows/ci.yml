@@ -91,3 +91,57 @@ jobs:
           name: e2e-server-log
           path: ${{ runner.temp }}/e2e/padel-e2e-server.log
           if-no-files-found: warn
+
+  garmin:
+    name: Garmin watch app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Connect IQ SDK 9.3.0 with device files, fonts and the simulator
+      # (matco/connectiq-tester v2.11.0), pinned by digest. See garmin/README.md.
+      CIQ_IMAGE: ghcr.io/matco/connectiq-tester@sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The job always reports, so the check can be required, but only builds
+      # when the watch app or this workflow changed.
+      - name: Check for watch app changes
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] \
+            || ! git cat-file -e "$BASE_SHA^{commit}" 2> /dev/null; then
+            echo "No usable base commit; building."
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE_SHA" HEAD | grep -qE '^(garmin/|\.github/workflows/ci\.yml$)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes in garmin/ or the CI workflow; nothing to build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pull Connect IQ SDK image
+        if: steps.changes.outputs.build == 'true'
+        run: docker pull "$CIQ_IMAGE"
+      # A throwaway developer key, generated per run and never stored. Real
+      # signing for the store is done by the owner with their own key.
+      - name: Generate developer key
+        if: steps.changes.outputs.build == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ciq-key"
+          openssl genrsa -out "$RUNNER_TEMP/ciq-key/key.pem" 4096
+          openssl pkcs8 -topk8 -inform PEM -outform DER -nocrypt \
+            -in "$RUNNER_TEMP/ciq-key/key.pem" -out "$RUNNER_TEMP/ciq-key/key.der"
+          rm "$RUNNER_TEMP/ciq-key/key.pem"
+      # Builds for every device in garmin/manifest.xml, then runs the Run No
+      # Evil tests in the simulator.
+      - name: Build for every target device and run unit tests
+        if: steps.changes.outputs.build == 'true'
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/garmin:/app" \
+            -v "$RUNNER_TEMP/ciq-key:/key:ro" \
+            -w /app \
+            --entrypoint /bin/bash \
+            "$CIQ_IMAGE" ci/build-and-test.sh /key/key.der fenix7

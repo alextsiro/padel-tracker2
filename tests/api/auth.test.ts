@@ -394,6 +394,86 @@ describe('POST /api/auth/register', () => {
     expect(await res.json()).toEqual({ error: 'Username or email already taken' });
     expect(await userRow('race@test.com')).toBeUndefined();
   });
+
+  async function emailCount(email: string) {
+    const { rows } = await db.execute({
+      sql: 'SELECT COUNT(*) AS n FROM users WHERE LOWER(email) = LOWER(?)',
+      args: [email],
+    });
+    return Number(rows[0].n);
+  }
+
+  it.each([
+    ['the same email', 'same@race.test', 'same@race.test'],
+    ['emails that differ only in case', 'case@race.test', 'CASE@Race.test'],
+  ])('lets only one of two simultaneous registrations with %s succeed', async (_label, first, second) => {
+    const attempts = [
+      { username: `Racer ${first}`, email: first, password: 'secret-one' },
+      { username: `Rival ${first}`, email: second, password: 'secret-two' },
+    ];
+    const responses = await Promise.all(attempts.map((a) => register(post('/api/auth/register', a))));
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    const loser = responses.findIndex((r) => r.status === 409);
+    expect(await responses[loser].json()).toEqual({ error: 'Username or email already taken' });
+    expect(await emailCount(first)).toBe(1);
+  });
+
+  it('lets only one of a guest claim and a new account with the same email (any case) succeed', async () => {
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Claimer', 'claimer', 'guest+claimer@players.local', 'x'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+
+    const attempts = [
+      { username: 'claimer', email: 'shared@race.test', password: 'secret-one' },
+      { username: 'Newcomer', email: 'SHARED@race.test', password: 'secret-two' },
+    ];
+    const responses = await Promise.all(attempts.map((a) => register(post('/api/auth/register', a))));
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await emailCount('shared@race.test')).toBe(1);
+    const winner = responses.findIndex((r) => r.status === 201);
+    if (winner === 0) {
+      expect((await responses[0].json()).userId).toBe(guestId);
+    } else {
+      // The guest the loser tried to claim is left untouched.
+      const row = await userRow('guest+claimer@players.local');
+      expect(Number(row.id)).toBe(guestId);
+      expect(Number(row.is_guest)).toBe(1);
+    }
+  });
+
+  it('returns 409 when another account takes the email between the check and the guest claim', async () => {
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Slowpoke', 'slowpoke', 'guest+slowpoke@players.local', 'x'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+    // Another registration took the email (in another case) after this one checked it.
+    const execute = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation((async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('UPDATE users SET username')) {
+        await execute({
+          sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+          args: ['Quick', 'quick', 'Slow@Race.test', 'first-hash'],
+        });
+      }
+      return execute(stmt);
+    }) as Client['execute']);
+
+    const res = await register(
+      post('/api/auth/register', { username: 'slowpoke', email: 'slow@race.test', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+    expect(await emailCount('slow@race.test')).toBe(1);
+    const row = await userRow('guest+slowpoke@players.local');
+    expect(Number(row.id)).toBe(guestId);
+    expect(Number(row.is_guest)).toBe(1);
+  });
 });
 
 describe('POST /api/auth/login', () => {

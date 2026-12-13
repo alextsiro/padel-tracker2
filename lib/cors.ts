@@ -1,5 +1,5 @@
 // CORS policy for /api/*. Pure functions so they can be unit tested without
-// a running server; middleware.ts wires them to the request.
+// a running server; proxy.ts wires them to the request.
 
 export const CORS_ALLOW_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
 export const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';

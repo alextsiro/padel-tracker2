@@ -42,6 +42,7 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | `/matches/new` | Signed in | Record a match: pick or type four players and the sets won by each team |
 | `/scoreboard` | Public | Leaderboard and latest matches; player names link to their profile |
 | `/players/[id]` | Signed in | One player's record, recent matches and results with each partner; redirects to `/login` otherwise. Legacy players without an account (negative ids) have no profile and appear as partners without a link |
+| `/link` | Signed in | Link a Garmin watch: type the pairing code the watch shows (case, spaces and dashes are ignored) and confirm; redirects to `/login` otherwise and returns to `/link` after signing in |
 | `/app` | Public | Flutter web client (static bundle in `public/app/`) |
 
 ## API

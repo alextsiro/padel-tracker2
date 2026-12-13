@@ -111,6 +111,12 @@ export default async function DashboardPage() {
         >
           📊 View Scoreboard
         </Link>
+        <Link
+          href="/link"
+          className="px-8 py-4 bg-gray-800 hover:bg-gray-700 text-white font-semibold rounded-xl transition-all border-2 border-gray-700 hover:border-gray-600"
+        >
+          ⌚ Link a watch
+        </Link>
       </div>
 
       {/* Recent Matches Section */}

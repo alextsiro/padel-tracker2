@@ -378,17 +378,23 @@ describe('POST /api/auth/register', () => {
   });
 
   it('returns 409 when another account takes the name key between the check and the insert', async () => {
+    // The account that wins the race; created here so the test does not
+    // depend on users other tests insert (it must pass in any order).
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+      args: ['Keyracer', 'keyracer', 'keyracer@test.com', await bcrypt.hash('secret1', 4)],
+    });
     const execute = db.execute.bind(db);
     vi.spyOn(db, 'execute').mockImplementation(((stmt: InStatement) => {
       const sql = typeof stmt === 'string' ? stmt : stmt.sql;
       if (sql.startsWith('SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE username_key')) {
-        // Pretend the name was still free when checked; 'Taken' exists.
+        // Pretend the name was still free when checked; 'Keyracer' exists.
         return execute({ sql: 'SELECT id, is_guest FROM users WHERE 0', args: [] });
       }
       return execute(stmt);
     }) as Client['execute']);
     const res = await register(
-      post('/api/auth/register', { username: 'tAkEn', email: 'race@test.com', password: 'secret1' })
+      post('/api/auth/register', { username: 'kEyRaCeR', email: 'race@test.com', password: 'secret1' })
     );
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'Username or email already taken' });

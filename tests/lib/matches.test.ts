@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { computeLeaderboard } from '../../lib/stats';
+import { legacyNameKey } from '../../lib/players';
 import {
   checkMatchOwner,
   deleteMatch,
@@ -22,8 +23,8 @@ const ids: Record<string, number> = {};
 
 async function addUser(name: string): Promise<number> {
   const res = await db.execute({
-    sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, 'hash', 0)`,
-    args: [name, `${name.toLowerCase()}@test.com`],
+    sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+    args: [name, legacyNameKey(name), `${name.toLowerCase()}@test.com`],
   });
   return Number(res.lastInsertRowid);
 }
@@ -138,6 +139,21 @@ describe('validateMatchInput', () => {
 });
 
 describe('recordMatch', () => {
+  // #81: SQLite LOWER() folds only ASCII, so before the stored name key a
+  // match typed as "émile" created a separate guest next to "Émile".
+  it('links a name typed in another Unicode case to the existing user', async () => {
+    const emileId = await addUser('Émile');
+    const usersBefore = await count('users');
+    const result = await recordMatch(db, input({ team1_player2: 'émile' }), ids.Alex);
+    expect(result.players[1]).toEqual({ id: emileId, username: 'Émile' });
+    expect(await count('users')).toBe(usersBefore);
+    const links = await db.execute({
+      sql: 'SELECT user_id FROM match_players WHERE match_id = ? AND team = 1 AND position = 2',
+      args: [result.matchId],
+    });
+    expect(Number(links.rows[0].user_id)).toBe(emileId);
+  });
+
   it('writes the match and its four player links', async () => {
     const result = await recordMatch(db, input(), ids.Alex);
     expect(result.players).toEqual([

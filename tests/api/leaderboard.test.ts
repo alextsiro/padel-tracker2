@@ -4,6 +4,7 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { GET } from '@/app/api/leaderboard/route';
 import { signToken } from '@/lib/auth';
+import { legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 
@@ -33,8 +34,8 @@ async function authed(): Promise<NextRequest> {
 
 async function addUser(username: string): Promise<number> {
   const res = await db.execute({
-    sql: `INSERT INTO users (username, email, password) VALUES (?, ?, 'x')`,
-    args: [username, `${username.toLowerCase()}@test.com`],
+    sql: `INSERT INTO users (username, username_key, email, password) VALUES (?, ?, ?, 'x')`,
+    args: [username, legacyNameKey(username), `${username.toLowerCase()}@test.com`],
   });
   return Number(res.lastInsertRowid);
 }

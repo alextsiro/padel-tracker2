@@ -20,8 +20,8 @@ let alexId: number;
 beforeAll(async () => {
   db = await freshDb();
   const reg = await db.execute({
-    sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-    args: ['Alex', 'alex@test.com', 'hash'],
+    sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+    args: ['Alex', 'alex', 'alex@test.com', 'hash'],
   });
   alexId = Number(reg.lastInsertRowid);
 });
@@ -210,5 +210,86 @@ describe('searchUsers', () => {
     await findOrCreatePlayer(db, 'ZedXOne');
     const found = await searchUsers(db, 'zed_', 50);
     expect(found.map((u) => u.username)).toEqual(['Zed_One', 'AZed_Two']);
+  });
+});
+
+// #81: every live lookup matches by the stored name key (legacyNameKey), which
+// folds case for all of Unicode, and picks the lowest id when several users
+// share a key, the same user the legacy backfill links.
+describe('Unicode-aware name key', () => {
+  let emileId: number;
+  let twinIds: number[];
+
+  async function addRegistered(username: string, email: string): Promise<number> {
+    const res = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+      args: [username, legacyNameKey(username), email],
+    });
+    return Number(res.lastInsertRowid);
+  }
+
+  beforeAll(async () => {
+    emileId = await addRegistered('Émile', 'emile@test.com');
+    // Case variants that already share a key (allowed before #81).
+    twinIds = [await addRegistered('Ørjan', 'orjan1@test.com'), await addRegistered('ØRJAN', 'orjan2@test.com')];
+  });
+
+  it('stores the key on every guest created', async () => {
+    const created = await findOrCreatePlayer(db, '  Øystein   BERG ');
+    await db.execute(await insertGuestStatement({ username: 'Çağla', email: guestEmailFor('Çağla') }));
+    const { rows } = await db.execute({
+      sql: `SELECT username, username_key FROM users WHERE username IN ('Øystein BERG', 'Çağla') ORDER BY id`,
+      args: [],
+    });
+    expect(rows.map((r) => [r.username, r.username_key])).toEqual([
+      ['Øystein BERG', 'øystein berg'],
+      ['Çağla', 'çağla'],
+    ]);
+    expect(created.created).toBe(true);
+  });
+
+  it('finds a registered user by a non-ASCII case variant', async () => {
+    expect(await findUserByUsername(db, 'émile')).toMatchObject({ id: emileId, username: 'Émile' });
+    expect(await findUserByUsername(db, ' ÉMILE ')).toMatchObject({ id: emileId });
+  });
+
+  it('reuses the registered user instead of creating a guest', async () => {
+    expect(await findOrCreatePlayer(db, 'émile')).toMatchObject({ id: emileId, created: false });
+    expect(await lookupPlayer(db, 'émile')).toEqual({
+      player: { id: emileId, username: 'Émile', is_guest: 0 },
+    });
+  });
+
+  it('does not create a guest for a name whose key is taken', async () => {
+    const statement = await insertGuestStatement({ username: 'émile', email: guestEmailFor('émile') });
+    expect((await db.execute(statement)).rowsAffected).toBe(0);
+    const expr = guestIdExpression({ username: 'émile', email: guestEmailFor('émile') });
+    const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+    expect(Number(rows[0].id)).toBe(emileId);
+  });
+
+  it('picks the lowest id when several users share a key, in every lookup', async () => {
+    const [lowest] = twinIds;
+    expect(await findUserByUsername(db, 'øRjAn')).toMatchObject({ id: lowest });
+    expect(await findOrCreatePlayer(db, 'ØRJAN')).toMatchObject({ id: lowest, created: false });
+    expect(await lookupPlayer(db, { username: 'ørjan' })).toMatchObject({ player: { id: lowest } });
+    const expr = guestIdExpression({ username: 'ØRJAN', email: guestEmailFor('ØRJAN') });
+    const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+    expect(Number(rows[0].id)).toBe(lowest);
+  });
+
+  it('finds an exact key match in search, even for a non-ASCII case variant', async () => {
+    // LIKE folds only ASCII, so "émile" is no substring of "Émile" for SQLite.
+    const found = await searchUsers(db, 'émile', 50);
+    expect(found.map((u) => u.id)).toEqual([emileId]);
+  });
+
+  it('refuses a user row inserted without a key', async () => {
+    await expect(
+      db.execute({
+        sql: `INSERT INTO users (username, email, password) VALUES ('NoKey', 'nokey@test.com', 'hash')`,
+        args: [],
+      })
+    ).rejects.toThrow('users.username_key is required');
   });
 });

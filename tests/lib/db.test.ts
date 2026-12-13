@@ -73,6 +73,11 @@ const CURRENT_INDEXES = [
 const insertUser = (id: number, name: string) =>
   `INSERT INTO users (id, username, email, password) VALUES (${id}, '${name}', '${name.toLowerCase()}@test.com', 'hash')`;
 
+/** A user row at the latest schema, which requires the name key (migration 2). */
+const insertKeyedUser = (id: number, name: string) =>
+  `INSERT INTO users (id, username, username_key, email, password)
+   VALUES (${id}, '${name}', '${name.toLowerCase()}', '${name.toLowerCase()}@test.com', 'hash')`;
+
 const insertCurrentMatch = (id: number, names: [string, string, string, string], sets: [number, number]) =>
   `INSERT INTO matches (id, team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
    VALUES (${id}, '${names.join("', '")}', ${sets[0]}, ${sets[1]}, 1)`;
@@ -129,6 +134,7 @@ describe('getDb on an empty database', () => {
     expect(idx.rows.map((r) => String(r.name))).toEqual([
       'idx_match_players_match',
       'idx_match_players_user',
+      'idx_users_username_key',
       'idx_users_username_nocase',
     ]);
   });
@@ -146,7 +152,7 @@ describe('getDb on an empty database', () => {
   it('is idempotent when an already-current database is opened again', async () => {
     const url = await seedFile([]);
     const first = await initDb(url);
-    await first.execute(insertUser(1, 'Alex'));
+    await first.execute(insertKeyedUser(1, 'Alex'));
     await first.execute(insertCurrentMatch(1, ['Alex', 'Bob', 'Cara', 'Dana'], [2, 0]));
 
     // Second open backfills the unlinked match (three guests, four links).
@@ -567,6 +573,11 @@ describe('versioned migrations', () => {
     ['current tables missing their indexes', [CURRENT_USERS, CURRENT_MATCHES, CURRENT_MATCH_PLAYERS]],
   ];
 
+  const ALL_VERSIONS = [
+    [1, 'initial schema'],
+    [2, 'username key'],
+  ];
+
   async function recorded(db: Client): Promise<[number, string][]> {
     const res = await db.execute(`SELECT version, name FROM schema_migrations ORDER BY version`);
     return res.rows.map((r) => [Number(r.version), String(r.name)]);
@@ -581,7 +592,7 @@ describe('versioned migrations', () => {
     const db = await initDb(await seedFile(statements));
     warnSpy.mockRestore();
     expect(await schemaSnapshot(db)).toEqual(expected);
-    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+    expect(await recorded(db)).toEqual(ALL_VERSIONS);
   });
 
   it.each([['an empty database', []] as [string, string[]], ...scenarios])(
@@ -625,7 +636,7 @@ describe('versioned migrations', () => {
     openClients.push(db);
 
     expect(upSpy).not.toHaveBeenCalled();
-    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+    expect(await recorded(db)).toEqual(ALL_VERSIONS);
     expect(await count(db, 'users')).toBe(1);
   });
 
@@ -661,7 +672,7 @@ describe('versioned migrations', () => {
 
     const db = await getDb();
     openClients.push(db);
-    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+    expect(await recorded(db)).toEqual(ALL_VERSIONS);
     expect(await columns(db, 'matches')).toContain('team1_player1');
   });
 });

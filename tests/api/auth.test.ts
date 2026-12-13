@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import bcrypt from 'bcryptjs';
-import type { Client } from '@libsql/client';
+import type { Client, InStatement } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { POST as register } from '@/app/api/auth/register/route';
 import { POST as login } from '@/app/api/auth/login/route';
@@ -75,9 +75,31 @@ describe('POST /api/auth/register', () => {
   describe('with an existing account', () => {
     beforeAll(async () => {
       await db.execute({
-        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-        args: ['Taken', 'taken@test.com', await bcrypt.hash('secret1', 4)],
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+        args: ['Taken', 'taken', 'taken@test.com', await bcrypt.hash('secret1', 4)],
       });
+      await db.execute({
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+        args: ['Émile', 'émile', 'emile@test.com', await bcrypt.hash('secret1', 4)],
+      });
+    });
+
+    // SQLite LOWER() folds only ASCII, so this passed before #81.
+    it('rejects a non-ASCII case variant of a username with the same 409', async () => {
+      const res = await register(
+        post('/api/auth/register', { username: 'émile', email: 'emile2@test.com', password: 'secret1' })
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+      expect(await userRow('emile2@test.com')).toBeUndefined();
+    });
+
+    it('rejects a whitespace variant of a username with 409', async () => {
+      const res = await register(
+        post('/api/auth/register', { username: ' TAKEN ', email: 'spaced@test.com', password: 'secret1' })
+      );
+      expect(res.status).toBe(409);
+      expect(await userRow('spaced@test.com')).toBeUndefined();
     });
 
     it('rejects a duplicate username (case-insensitive) with 409', async () => {
@@ -172,8 +194,8 @@ describe('POST /api/auth/register', () => {
 
   it('claims an existing guest profile with the same username', async () => {
     const guest = await db.execute({
-      sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
-      args: ['Guesty', 'guest+guesty@players.local', 'x'],
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Guesty', 'guesty', 'guest+guesty@players.local', 'x'],
     });
     const guestId = Number(guest.lastInsertRowid);
 
@@ -190,6 +212,72 @@ describe('POST /api/auth/register', () => {
     expect(row.username).toBe('guesty');
     expect(Number(row.is_guest)).toBe(0);
     expect(await userRow('guest+guesty@players.local')).toBeUndefined();
+    const { rows } = await db.execute({ sql: 'SELECT username_key FROM users WHERE id = ?', args: [guestId] });
+    expect(rows[0].username_key).toBe('guesty');
+  });
+
+  it('stores the Unicode-aware name key of a new account', async () => {
+    const res = await register(
+      post('/api/auth/register', { username: 'ZOË  Lee', email: 'zoe@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    const { rows } = await db.execute({
+      sql: 'SELECT username, username_key FROM users WHERE email = ?',
+      args: ['zoe@test.com'],
+    });
+    expect(rows[0]).toMatchObject({ username: 'ZOË  Lee', username_key: 'zoë lee' });
+  });
+
+  it('claims the lowest-id guest when several guests share the name key', async () => {
+    const first = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Ödön', 'ödön', 'guest+odon1@players.local', 'x'],
+    });
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['ödön', 'ödön', 'guest+odon2@players.local', 'x'],
+    });
+    const res = await register(
+      post('/api/auth/register', { username: 'ÖDÖN', email: 'odon@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json()).userId).toBe(Number(first.lastInsertRowid));
+  });
+
+  it('rejects a name when a full account shares its key, even if a guest with a lower id does too', async () => {
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['Åsa', 'åsa', 'guest+asa@players.local', 'x'],
+    });
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+      args: ['ÅSA', 'åsa', 'asa@test.com', 'x'],
+    });
+    const res = await register(
+      post('/api/auth/register', { username: 'åsa', email: 'asa2@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    expect(await userRow('asa2@test.com')).toBeUndefined();
+    const guest = await userRow('guest+asa@players.local');
+    expect(Number(guest.is_guest)).toBe(1);
+  });
+
+  it('returns 409 when another account takes the name key between the check and the insert', async () => {
+    const execute = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation(((stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE username_key')) {
+        // Pretend the name was still free when checked; 'Taken' exists.
+        return execute({ sql: 'SELECT id, is_guest FROM users WHERE 0', args: [] });
+      }
+      return execute(stmt);
+    }) as Client['execute']);
+    const res = await register(
+      post('/api/auth/register', { username: 'tAkEn', email: 'race@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+    expect(await userRow('race@test.com')).toBeUndefined();
   });
 });
 
@@ -201,8 +289,8 @@ describe('POST /api/auth/login', () => {
     );
     expect(res.status).toBe(201);
     await db.execute({
-      sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
-      args: ['GuestOnly', 'guest+guestonly@players.local', await bcrypt.hash('whatever', 4)],
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: ['GuestOnly', 'guestonly', 'guest+guestonly@players.local', await bcrypt.hash('whatever', 4)],
     });
     vi.unstubAllEnvs();
   });
@@ -251,12 +339,12 @@ describe('POST /api/auth/login', () => {
 
     beforeAll(async () => {
       const older = await db.execute({
-        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-        args: ['DupOlder', 'Dup@test.com', await bcrypt.hash('older-pass', 4)],
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+        args: ['DupOlder', 'dupolder', 'Dup@test.com', await bcrypt.hash('older-pass', 4)],
       });
       const newer = await db.execute({
-        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-        args: ['DupNewer', 'dup@test.com', await bcrypt.hash('newer-pass', 4)],
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+        args: ['DupNewer', 'dupnewer', 'dup@test.com', await bcrypt.hash('newer-pass', 4)],
       });
       olderId = Number(older.lastInsertRowid);
       newerId = Number(newer.lastInsertRowid);
@@ -284,12 +372,12 @@ describe('POST /api/auth/login', () => {
 
     it('prefers a full account over a guest profile when no spelling matches exactly', async () => {
       await db.execute({
-        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
-        args: ['MixGuest', 'Mix@test.com', await bcrypt.hash('mix-pass', 4)],
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+        args: ['MixGuest', 'mixguest', 'Mix@test.com', await bcrypt.hash('mix-pass', 4)],
       });
       const full = await db.execute({
-        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-        args: ['MixFull', 'mix@test.com', await bcrypt.hash('mix-pass', 4)],
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+        args: ['MixFull', 'mixfull', 'mix@test.com', await bcrypt.hash('mix-pass', 4)],
       });
       const res = await login(post('/api/auth/login', { email: 'MIX@test.com', password: 'mix-pass' }));
       expect(res.status).toBe(200);

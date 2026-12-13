@@ -148,6 +148,13 @@ expect_status 201
 ALEX_ID="$(json_get "j['userId']")"
 ok
 
+STEP='login matches the email case-insensitively'
+request POST /api/auth/login '{"email":"ALEX@E2E.test","password":"password123"}'
+expect_status 200
+expect_body '"Alex"'
+[ "$(json_get "j['userId']")" = "$ALEX_ID" ] || fail "login returned another user; body: $BODY"
+ok
+
 STEP='session cookie authenticates /api/me'
 request GET /api/me
 expect_status 200

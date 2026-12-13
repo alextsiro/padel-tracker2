@@ -12,7 +12,15 @@ export async function POST(req: NextRequest) {
     }
 
     const db = await getDb();
-    const result = await db.execute({ sql: 'SELECT * FROM users WHERE email = ?', args: [email] });
+    // Match case-insensitively, like register. The UNIQUE constraint on
+    // email is case-sensitive, so older rows may differ only by case: prefer
+    // the exact spelling, then a full account over a guest, then the oldest.
+    const result = await db.execute({
+      sql: `SELECT * FROM users WHERE LOWER(email) = LOWER(?)
+            ORDER BY CASE WHEN email = ? THEN 0 ELSE 1 END, COALESCE(is_guest, 0), id
+            LIMIT 1`,
+      args: [email, email],
+    });
     const user = result.rows[0] as unknown as {
       id: number; username: string; email: string; password: string; is_guest?: number;
     } | undefined;

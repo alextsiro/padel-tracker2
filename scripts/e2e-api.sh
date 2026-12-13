@@ -151,6 +151,15 @@ expect_status 409
 expect_body '"Username or email already taken"'
 ok
 
+STEP='register trims the username and rejects one shorter than 2 characters with 400'
+request POST /api/auth/register '{"username":"   ","email":"blank@e2e.test","password":"password123"}'
+expect_status 400
+expect_body '"Username must be at least 2 characters"'
+request POST /api/auth/register '{"username":"  Ana  ","email":"ana@e2e.test","password":"password123"}'
+expect_status 201
+[ "$(json_get "j['username']")" = "Ana" ] || fail "username not trimmed; body: $BODY"
+ok
+
 STEP='register Alex'
 request POST /api/auth/register '{"username":"Alex","email":"alex@e2e.test","password":"password123"}'
 expect_status 201

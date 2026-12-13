@@ -10,6 +10,7 @@ import {
   insertGuestStatement,
   legacyNameKey,
   lookupPlayer,
+  nameLengthError,
   normalizeUsername,
   searchUsers,
 } from '../../lib/players';
@@ -36,6 +37,14 @@ describe('name helpers', () => {
     expect(legacyNameKey('  ANN   lee')).toBe('ann lee');
     expect(legacyNameKey('Émile')).toBe(legacyNameKey('émile'));
     expect(legacyNameKey('Émile')).not.toBe(legacyNameKey('Emile'));
+  });
+
+  it('checks the 2 to 40 character name rule with a labelled error', () => {
+    expect(nameLengthError('', 'Username')).toBe('Username must be at least 2 characters');
+    expect(nameLengthError('A', 'Player name')).toBe('Player name must be at least 2 characters');
+    expect(nameLengthError('Ab', 'Username')).toBeNull();
+    expect(nameLengthError('x'.repeat(40), 'Username')).toBeNull();
+    expect(nameLengthError('x'.repeat(41), 'Username')).toBe('Username must be at most 40 characters');
   });
 
   it('builds a guest email slug, with a fallback for symbol-only names', () => {

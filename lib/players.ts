@@ -75,15 +75,22 @@ export async function findUserById(
   };
 }
 
+/**
+ * The length rule for every name a user can have, player or account: 2 to 40
+ * characters after normalizeUsername(). Returns a user-facing error that
+ * starts with `label`, or null when the normalised name is valid.
+ */
+export function nameLengthError(name: string, label: string): string | null {
+  if (name.length < 2) return `${label} must be at least 2 characters`;
+  if (name.length > 40) return `${label} must be at most 40 characters`;
+  return null;
+}
+
 /** Normalise a player name and check its length; throws a user-facing error. */
 function checkedPlayerName(username: string): string {
   const name = normalizeUsername(username);
-  if (!name || name.length < 2) {
-    throw new Error('Player name must be at least 2 characters');
-  }
-  if (name.length > 40) {
-    throw new Error('Player name must be at most 40 characters');
-  }
+  const error = nameLengthError(name, 'Player name');
+  if (error) throw new Error(error);
   return name;
 }
 

@@ -201,6 +201,13 @@ expect_status 201
 expect_body '"matchId"'
 ok
 
+STEP='list matches returns both, recorded by Alex'
+request GET /api/matches
+expect_status 200
+LISTED="$(json_get "sorted((m['team1_player2'], m['recorded_by']) for m in j['matches'])")"
+[ "$LISTED" = "[('Bob', 'Alex'), ('Cara', 'Alex')]" ] || fail "expected two matches recorded by Alex, got $LISTED; body: $BODY"
+ok
+
 STEP='leaderboard aggregates Alex to 2 matches / 2 wins'
 request GET /api/leaderboard
 expect_status 200

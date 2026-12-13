@@ -60,6 +60,8 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 | `POST /api/users` | Auth | Find a player by `username`, or create a guest profile (`201` when created) |
 | `GET /api/matches` | Auth | Matches newest first (`created_at` then `id`, descending), paged by `page` (from 1, default 1) and `pageSize` (default 50, values above 50 are capped). Returns `{ matches, total, page, pageSize }`; a page past the end has an empty `matches`. `page` or `pageSize` that is not a whole number of at least 1 returns 400 |
 | `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
+| `PATCH /api/matches/[id]` | Auth | Replace the players and sets of a match; only its creator (`created_by`) may. Same body as `POST /api/matches`. Returns `{ message, matchId, players }`. `400` for a malformed id or invalid body, `403` for another user, `404` for an unknown id |
+| `DELETE /api/matches/[id]` | Auth | Delete a match and its player links; only its creator may. Returns `{ message, matchId }`. `400` for a malformed id, `403` for another user, `404` for an unknown id |
 | `GET /api/leaderboard` | Auth | The computed leaderboard |
 | `GET /api/players/[id]` | Auth | One player's profile: `player` (`id`, `username`, `is_guest`), `stats` (their leaderboard entry, all zeros without matches), the 10 most `recent_matches`, `partners` with the record and win rate with each, and `most_frequent_partner`. `400` for a malformed id, `404` for an unknown id or a legacy player's negative synthetic id |
 

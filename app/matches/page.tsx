@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { getDb } from '@/lib/db';
-import { listMatchesPage, parsePagination } from '@/lib/matches';
+import MatchActions from '@/components/MatchActions';
+import { getMatchPlayerIds, listMatchesPage, parsePagination } from '@/lib/matches';
 
 const PAGE_SIZE = 20;
 
@@ -15,6 +16,7 @@ interface Match {
   team1_sets: number;
   team2_sets: number;
   created_at: string;
+  created_by: number;
   recorded_by: string;
 }
 
@@ -49,6 +51,9 @@ export default async function MatchHistoryPage({
   const db = await getDb();
   const result = await listMatchesPage(db, { page, pageSize: PAGE_SIZE });
   const matches = result.matches as unknown as Match[];
+  // Only the user who recorded a match may edit or delete it.
+  const ownMatchIds = matches.filter((m) => Number(m.created_by) === session.userId).map((m) => m.id);
+  const playerIds = await getMatchPlayerIds(db, ownMatchIds);
   const totalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
   const hasPrevious = page > 1;
   const hasNext = page < totalPages;
@@ -97,25 +102,38 @@ export default async function MatchHistoryPage({
             const team1Won = match.team1_sets > match.team2_sets;
             const team2Won = match.team2_sets > match.team1_sets;
             return (
-              <li
-                key={match.id}
-                className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3"
-              >
-                <div className="flex-1 flex items-center justify-between gap-4">
-                  <div className={`flex-1 text-right font-semibold ${team1Won ? 'text-green-400' : 'text-gray-300'}`}>
-                    {match.team1_player1} &amp; {match.team1_player2}
+              <li key={match.id} className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex-1 flex items-center justify-between gap-4">
+                    <div className={`flex-1 text-right font-semibold ${team1Won ? 'text-green-400' : 'text-gray-300'}`}>
+                      {match.team1_player1} &amp; {match.team1_player2}
+                    </div>
+                    <div className="shrink-0 text-2xl font-black text-white tabular-nums">
+                      {match.team1_sets} – {match.team2_sets}
+                    </div>
+                    <div className={`flex-1 font-semibold ${team2Won ? 'text-green-400' : 'text-gray-300'}`}>
+                      {match.team2_player1} &amp; {match.team2_player2}
+                    </div>
                   </div>
-                  <div className="shrink-0 text-2xl font-black text-white tabular-nums">
-                    {match.team1_sets} – {match.team2_sets}
-                  </div>
-                  <div className={`flex-1 font-semibold ${team2Won ? 'text-green-400' : 'text-gray-300'}`}>
-                    {match.team2_player1} &amp; {match.team2_player2}
+                  <div className="sm:text-right sm:w-36 shrink-0">
+                    <div className="text-sm text-gray-300">{formatDate(match.created_at)}</div>
+                    <div className="text-xs text-gray-500">by {match.recorded_by}</div>
                   </div>
                 </div>
-                <div className="sm:text-right sm:w-36 shrink-0">
-                  <div className="text-sm text-gray-300">{formatDate(match.created_at)}</div>
-                  <div className="text-xs text-gray-500">by {match.recorded_by}</div>
-                </div>
+                {Number(match.created_by) === session.userId && (
+                  <MatchActions
+                    matchId={match.id}
+                    players={
+                      playerIds.get(match.id) ??
+                      // Legacy match without links: names only, resolved on save.
+                      [match.team1_player1, match.team1_player2, match.team2_player1, match.team2_player2].map(
+                        (username) => ({ id: null, username })
+                      )
+                    }
+                    team1Sets={match.team1_sets}
+                    team2Sets={match.team2_sets}
+                  />
+                )}
               </li>
             );
           })}

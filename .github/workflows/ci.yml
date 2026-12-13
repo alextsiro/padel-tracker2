@@ -55,3 +55,39 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+
+  e2e:
+    name: API end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # next start runs in production mode and refuses to sign sessions
+      # without a JWT_SECRET of at least 32 characters. Generate a fresh one
+      # per run and mask it, so no secret lives in the repository.
+      - name: Configure e2e environment
+        run: |
+          secret="$(openssl rand -base64 48 | tr -d '\n')"
+          echo "::add-mask::$secret"
+          {
+            echo "JWT_SECRET=$secret"
+            echo "E2E_DB_PATH=$RUNNER_TEMP/e2e/padel.db"
+            echo "E2E_LOG_DIR=$RUNNER_TEMP/e2e"
+            echo "ALLOWED_ORIGINS=http://e2e-client.test"
+          } >> "$GITHUB_ENV"
+      # Prints a FAIL [step] line with the HTTP status and response body, plus
+      # the server log, when a request or the server start fails.
+      - run: npm run test:e2e
+      - name: Upload server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-server-log
+          path: ${{ runner.temp }}/e2e/padel-e2e-server.log
+          if-no-files-found: warn

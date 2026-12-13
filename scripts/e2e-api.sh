@@ -1,107 +1,234 @@
 #!/usr/bin/env bash
+# API end-to-end test: starts the production server (`next start`) against a
+# throwaway database and exercises the API with curl. Run `npm run build` first.
+#
+# Environment (all optional):
+#   E2E_PORT          port for the server (default 3456)
+#   E2E_DB_PATH       SQLite file for the run (default data/e2e-padel.db; deleted first)
+#   E2E_LOG_DIR       where the server log goes (default $RUNNER_TEMP, else $TMPDIR, else /tmp)
+#   E2E_START_TIMEOUT seconds to wait for the server to answer (default 60)
+#   JWT_SECRET        session signing secret, at least 32 characters
+#                     (default: a random one generated for this run)
+#   ALLOWED_ORIGINS   CORS allow-list (default: the e2e test origin below)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DB="$ROOT/data/e2e-padel.db"
-PORT=3456
+PORT="${E2E_PORT:-3456}"
 BASE="http://127.0.0.1:$PORT"
+DB="${E2E_DB_PATH:-$ROOT/data/e2e-padel.db}"
+LOG_DIR="${E2E_LOG_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}}"
+LOG="$LOG_DIR/padel-e2e-server.log"
+START_TIMEOUT="${E2E_START_TIMEOUT:-60}"
+ALLOWED_ORIGIN='http://e2e-client.test'
 
-rm -f "$DB"
-export TURSO_DATABASE_URL="file:$DB"
-# next start runs in production mode, which requires a secret of at least 32 characters.
-export JWT_SECRET="e2e-test-secret-0123456789abcdef0123456789"
+PID=''
+SERVER_STARTED=''
+COOKIE_JAR=''
+STEP='setup'
 
-cd "$ROOT"
-npm run start -- -p "$PORT" >/tmp/padel-e2e-server.log 2>&1 &
-PID=$!
-trap 'kill $PID 2>/dev/null || true' EXIT
-
-# Wait for server
-for i in $(seq 1 40); do
-  if curl -sf "$BASE/api/me" >/dev/null 2>&1; then break; fi
-  sleep 0.25
-done
-
-assert() {
-  local cond="$1" msg="$2"
-  if ! eval "$cond"; then
-    echo "FAIL: $msg"
-    exit 1
-  fi
-  echo "OK: $msg"
+fail() {
+  echo "FAIL [$STEP]: $*" >&2
+  exit 1
 }
 
-COOKIE_JAR=$(mktemp)
+show_log() {
+  echo "----- server log ($LOG) -----" >&2
+  if [ -s "$LOG" ]; then tail -n 80 "$LOG" >&2; else echo '(empty)' >&2; fi
+  echo '----- end of server log -----' >&2
+}
 
-# Register
-REG=$(curl -s -c "$COOKIE_JAR" -X POST "$BASE/api/auth/register" \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"Alex","email":"alex@e2e.test","password":"password123"}')
-echo "$REG" | grep -q '"userId"' || { echo "register failed: $REG"; exit 1; }
-assert "true" "register Alex"
+cleanup() {
+  local status=$?
+  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  fi
+  [ -n "$COOKIE_JAR" ] && rm -f "$COOKIE_JAR"
+  if [ "$status" -ne 0 ]; then
+    [ -n "$SERVER_STARTED" ] && show_log
+    echo "e2e failed (exit $status) at step: $STEP" >&2
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 
-# Search users
-USERS=$(curl -s -b "$COOKIE_JAR" "$BASE/api/users?q=Ale")
-echo "$USERS" | grep -q '"Alex"' || { echo "search failed: $USERS"; exit 1; }
-assert "true" "search returns Alex"
+cd "$ROOT"
 
-# Create guest via POST /api/users
-BOB=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/users" \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"Bob"}')
-echo "$BOB" | grep -q '"created":true' || { echo "create Bob failed: $BOB"; exit 1; }
-BOB_ID=$(echo "$BOB" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+# --- preconditions --------------------------------------------------------
+[ -f .next/BUILD_ID ] || fail 'no production build found (.next/BUILD_ID); run `npm run build` first'
+command -v curl >/dev/null || fail 'curl is required'
+command -v python3 >/dev/null || fail 'python3 is required'
 
-# Reuse Bob case-insensitive
-BOB2=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/users" \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"bob"}')
-echo "$BOB2" | grep -q '"created":false' || { echo "reuse Bob failed: $BOB2"; exit 1; }
-assert "true" "case-insensitive guest reuse"
+if curl -s -o /dev/null --max-time 2 "$BASE/"; then
+  fail "port $PORT is already in use; stop that process or set E2E_PORT"
+fi
 
-# Create Cara + Dana
-CARA=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/users" -H 'Content-Type: application/json' -d '{"username":"Cara"}')
-DANA=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/users" -H 'Content-Type: application/json' -d '{"username":"Dana"}')
-ALEX_ID=$(echo "$REG" | python3 -c "import sys,json; print(json.load(sys.stdin)['userId'])")
-CARA_ID=$(echo "$CARA" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
-DANA_ID=$(echo "$DANA" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+if [ -z "${JWT_SECRET:-}" ]; then
+  # next start runs in production mode, which requires a secret of at least
+  # 32 characters. Generate one per run instead of keeping one in the repo.
+  JWT_SECRET="$(node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64'))")"
+fi
+[ "${#JWT_SECRET}" -ge 32 ] || fail 'JWT_SECRET must be at least 32 characters'
+export JWT_SECRET
+export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-$ALLOWED_ORIGIN}"
 
-# Record match with mix of userId + new username
-MATCH=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/matches" \
-  -H 'Content-Type: application/json' \
-  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"username\":\"Dana\"},\"team1_sets\":2,\"team2_sets\":1}")
-echo "$MATCH" | grep -q '"matchId"' || { echo "match failed: $MATCH"; exit 1; }
-assert "true" "record match with linked players"
+mkdir -p "$(dirname "$DB")" "$LOG_DIR"
+rm -f "$DB"
+export TURSO_DATABASE_URL="file:$DB"
+: >"$LOG"
 
-# Duplicate players rejected
-DUP=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/matches" \
-  -H 'Content-Type: application/json' \
-  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$ALEX_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":1,\"team2_sets\":0}")
-echo "$DUP" | grep -qi 'different' || { echo "dup should fail: $DUP"; exit 1; }
-assert "true" "reject duplicate players"
+# --- start the server -----------------------------------------------------
+STEP='start server'
+# Run the next binary directly (not through npm) so $PID is the server itself
+# and the cleanup trap stops it.
+"$ROOT/node_modules/.bin/next" start -p "$PORT" -H 127.0.0.1 >"$LOG" 2>&1 &
+PID=$!
+SERVER_STARTED=1
 
-# Second match — Alex wins aggregate
-MATCH2=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/matches" \
-  -H 'Content-Type: application/json' \
-  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$CARA_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":2,\"team2_sets\":0}")
-echo "$MATCH2" | grep -q '"matchId"' || { echo "match2 failed: $MATCH2"; exit 1; }
+deadline=$((SECONDS + START_TIMEOUT))
+until curl -s -o /dev/null --max-time 2 "$BASE/api/me"; do
+  if ! kill -0 "$PID" 2>/dev/null; then
+    wait "$PID" 2>/dev/null && code=0 || code=$?
+    PID=''
+    fail "server exited with code $code before answering on $BASE"
+  fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    fail "server did not answer on $BASE within ${START_TIMEOUT}s"
+  fi
+  sleep 0.5
+done
+echo "Server up on $BASE (log: $LOG)"
 
-LB=$(curl -s -b "$COOKIE_JAR" "$BASE/api/leaderboard")
-ALEX_MATCHES=$(echo "$LB" | python3 -c "
-import sys,json
-lb=json.load(sys.stdin)['leaderboard']
-alex=next(x for x in lb if x['user_id']==$ALEX_ID)
-assert alex['matches_played']==2, alex
-assert alex['wins']==2, alex
-print(alex['matches_played'])
-")
-assert "[ \"$ALEX_MATCHES\" = \"2\" ]" "Alex aggregated to 2 matches / 2 wins"
+# --- helpers --------------------------------------------------------------
+COOKIE_JAR="$(mktemp)"
+STATUS=''
+BODY=''
 
-# Typo-safe: creating 'alex' again does not fork identity
-ALEX_RE=$(curl -s -b "$COOKIE_JAR" -X POST "$BASE/api/users" -H 'Content-Type: application/json' -d '{"username":"ALEX"}')
-RE_ID=$(echo "$ALEX_RE" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
-assert "[ \"$RE_ID\" = \"$ALEX_ID\" ]" "ALEX resolves to same user id"
+# request METHOD PATH [JSON_BODY] -> sets STATUS and BODY
+request() {
+  local method="$1" path="$2" data="${3:-}" out
+  local args=(-s -b "$COOKIE_JAR" -c "$COOKIE_JAR" -X "$method" -w '\n%{http_code}' --max-time 15)
+  if [ -n "$data" ]; then
+    args+=(-H 'Content-Type: application/json' -d "$data")
+  fi
+  out="$(curl "${args[@]}" "$BASE$path")" || fail "$method $path: no response from server (curl exit $?)"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
 
-echo ""
-echo "✅ HTTP e2e passed"
-rm -f "$COOKIE_JAR"
+# expect_status CODE -> fails with the request's status and body otherwise
+expect_status() {
+  [ "$STATUS" = "$1" ] || fail "expected HTTP $1, got HTTP $STATUS; body: $BODY"
+}
+
+expect_body() {
+  printf '%s' "$BODY" | grep -qi -- "$1" || fail "response does not contain '$1'; HTTP $STATUS; body: $BODY"
+}
+
+# json_get EXPR -> evaluates a Python expression on the parsed body `j`
+json_get() {
+  printf '%s' "$BODY" | python3 -c "import sys,json; j=json.load(sys.stdin); print($1)" 2>/dev/null \
+    || fail "could not read $1 from response; HTTP $STATUS; body: $BODY"
+}
+
+ok() {
+  echo "OK: $STEP"
+}
+
+# --- scenarios ------------------------------------------------------------
+STEP='/api/me has no user before login'
+request GET /api/me
+expect_status 200
+expect_body '"user":null'
+ok
+
+STEP='register Alex'
+request POST /api/auth/register '{"username":"Alex","email":"alex@e2e.test","password":"password123"}'
+expect_status 201
+ALEX_ID="$(json_get "j['userId']")"
+ok
+
+STEP='session cookie authenticates /api/me'
+request GET /api/me
+expect_status 200
+expect_body '"Alex"'
+ok
+
+STEP='search returns Alex'
+request GET '/api/users?q=Ale'
+expect_status 200
+expect_body '"Alex"'
+ok
+
+STEP='create guest Bob'
+request POST /api/users '{"username":"Bob"}'
+expect_status 201
+expect_body '"created":true'
+BOB_ID="$(json_get "j['id']")"
+ok
+
+STEP='case-insensitive guest reuse'
+request POST /api/users '{"username":"bob"}'
+expect_status 200
+expect_body '"created":false'
+[ "$(json_get "j['id']")" = "$BOB_ID" ] || fail "bob resolved to a different id than Bob ($BOB_ID); body: $BODY"
+ok
+
+STEP='create guests Cara and Dana'
+request POST /api/users '{"username":"Cara"}'
+expect_status 201
+CARA_ID="$(json_get "j['id']")"
+request POST /api/users '{"username":"Dana"}'
+expect_status 201
+DANA_ID="$(json_get "j['id']")"
+ok
+
+STEP='record match with linked players'
+request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"username\":\"Dana\"},\"team1_sets\":2,\"team2_sets\":1}"
+expect_status 201
+expect_body '"matchId"'
+ok
+
+STEP='reject duplicate players'
+request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$ALEX_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":1,\"team2_sets\":0}"
+expect_status 400
+expect_body 'different'
+ok
+
+STEP='record second match'
+request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$CARA_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":2,\"team2_sets\":0}"
+expect_status 201
+expect_body '"matchId"'
+ok
+
+STEP='leaderboard aggregates Alex to 2 matches / 2 wins'
+request GET /api/leaderboard
+expect_status 200
+ALEX_STATS="$(json_get "[(x['matches_played'], x['wins']) for x in j['leaderboard'] if x['user_id'] == $ALEX_ID]")"
+[ "$ALEX_STATS" = '[(2, 2)]' ] || fail "expected [(matches_played, wins)] = [(2, 2)] for Alex, got $ALEX_STATS; body: $BODY"
+ok
+
+STEP='ALEX resolves to the same user id'
+request POST /api/users '{"username":"ALEX"}'
+expect_status 200
+[ "$(json_get "j['id']")" = "$ALEX_ID" ] || fail "ALEX resolved to a different id than Alex ($ALEX_ID); body: $BODY"
+ok
+
+STEP='CORS preflight allows the configured origin'
+HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
+  -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"
+printf '%s' "$HDRS" | grep -qi "^access-control-allow-origin: $ALLOWED_ORIGIN\$" \
+  || fail "no Access-Control-Allow-Origin for $ALLOWED_ORIGIN (ALLOWED_ORIGINS=$ALLOWED_ORIGINS); headers: $HDRS"
+ok
+
+STEP='CORS preflight ignores other origins'
+HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H 'Origin: http://evil.example' \
+  -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"
+if printf '%s' "$HDRS" | grep -qi '^access-control-allow-origin:'; then
+  fail "disallowed origin got CORS headers; headers: $HDRS"
+fi
+ok
+
+STEP='done'
+echo ''
+echo 'HTTP e2e passed'

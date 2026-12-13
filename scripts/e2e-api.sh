@@ -155,6 +155,15 @@ expect_body '"Alex"'
 [ "$(json_get "j['userId']")" = "$ALEX_ID" ] || fail "login returned another user; body: $BODY"
 ok
 
+STEP='register and login reject a body that is not JSON with 400'
+request POST /api/auth/register 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+request POST /api/auth/login 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+ok
+
 STEP='session cookie authenticates /api/me'
 request GET /api/me
 expect_status 200

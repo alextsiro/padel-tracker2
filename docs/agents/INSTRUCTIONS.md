@@ -48,7 +48,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation and legacy match backfill |
-| `middleware.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
+| `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | Older ad-hoc test and build scripts |
 | `public/app/` | Prebuilt Flutter web client served at `/app` |

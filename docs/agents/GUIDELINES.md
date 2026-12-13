@@ -36,7 +36,7 @@ Next.js 16 has breaking changes compared with older versions. Read the relevant 
 ## Do not change without asking
 
 - The database schema or migrations in `lib/db.ts`, unless the issue is about them.
-- Authentication and session handling (`lib/auth.ts`, `lib/middleware.ts`, `middleware.ts`), unless the issue is about them.
+- Authentication and session handling (`lib/auth.ts`, `lib/middleware.ts`, `proxy.ts`), unless the issue is about them.
 - The coverage threshold in `vitest.config.mts`. It never goes below 70.
 - CI workflows in `.github/workflows/`, unless the issue is about them.
 - `public/app/`: a prebuilt Flutter web bundle. Never edit it by hand.

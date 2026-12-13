@@ -60,7 +60,7 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 | `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
 | `GET /api/leaderboard` | Auth | The computed leaderboard |
 
-`middleware.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
+`proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 
 ## Flutter client
 

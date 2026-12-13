@@ -34,17 +34,17 @@ function ensureInit(): Promise<void> {
   if (!_initPromise) {
     const client = getClient();
     _initPromise = (async () => {
-      // Migrate: drop legacy matches table if it has the old schema
-      try {
-        if (await tableExists(client, 'matches')) {
-          const hasNew = await columnExists(client, 'matches', 'team1_player1');
-          if (!hasNew) {
-            await client.execute(`DELETE FROM match_players`);
-            await client.execute(`DROP TABLE matches`);
-          }
-        }
-      } catch {
-        // table doesn't exist yet — fine
+      // Migrate: drop legacy matches table if it has the old schema. Legacy
+      // matches cannot be converted, so any match_players links go with them.
+      // Errors propagate: a failed drop must not leave the old schema in place.
+      if (
+        (await tableExists(client, 'matches')) &&
+        !(await columnExists(client, 'matches', 'team1_player1'))
+      ) {
+        const statements = (await tableExists(client, 'match_players'))
+          ? [`DELETE FROM match_players`, `DROP TABLE matches`]
+          : [`DROP TABLE matches`];
+        await client.batch(statements, 'write');
       }
 
       await client.batch(
@@ -108,10 +108,29 @@ function ensureInit(): Promise<void> {
               UNIQUE(match_id, team, position)
             )
           `);
-          await client.execute(`
-            INSERT OR IGNORE INTO match_players_new (id, match_id, user_id, team, position)
-            SELECT id, match_id, user_id, team, 1 FROM match_players
+          // Number the players of each (match, team) 1 and 2 by id. The old table
+          // had no unique constraints, so rows that cannot fit the new ones are
+          // dropped on purpose, keeping the lowest id:
+          // - a user linked to the same match more than once keeps only the first row;
+          // - a team with more than two players keeps only its first two rows.
+          // Duplicates are removed before numbering, so a duplicate never takes a slot.
+          const before = await client.execute(`SELECT COUNT(*) AS n FROM match_players`);
+          const copied = await client.execute(`
+            INSERT INTO match_players_new (id, match_id, user_id, team, position)
+            SELECT id, match_id, user_id, team, position FROM (
+              SELECT id, match_id, user_id, team,
+                ROW_NUMBER() OVER (PARTITION BY match_id, team ORDER BY id) AS position
+              FROM match_players
+              WHERE id IN (SELECT MIN(id) FROM match_players GROUP BY match_id, user_id)
+            )
+            WHERE position <= 2
           `);
+          const dropped = Number(before.rows[0].n) - copied.rowsAffected;
+          if (dropped > 0) {
+            console.warn(
+              `match_players upgrade dropped ${dropped} row(s): duplicate user in a match or more than two players in a team`
+            );
+          }
           await client.execute(`DROP TABLE match_players`);
           await client.execute(`ALTER TABLE match_players_new RENAME TO match_players`);
         }

@@ -1,4 +1,5 @@
 import { getSession } from '@/lib/auth';
+import { loginUrl } from '@/lib/redirect';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/lib/db';
 import Link from 'next/link';
@@ -17,7 +18,7 @@ interface Match {
 
 export default async function DashboardPage() {
   const session = await getSession();
-  if (!session) redirect('/login');
+  if (!session) redirect(loginUrl('/dashboard'));
 
   const db = await getDb();
 

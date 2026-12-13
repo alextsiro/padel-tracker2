@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
+import { loginUrl } from '@/lib/redirect';
 import { getDb } from '@/lib/db';
 import { findUserById } from '@/lib/players';
 import { getPlayerProfile, parsePlayerId } from '@/lib/stats';
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // name-only players all show 404.
 export default async function PlayerPage({ params }: Props) {
   const session = await getSession();
-  if (!session) redirect('/login');
+  if (!session) redirect(loginUrl(`/players/${(await params).id}`));
 
   const { id: rawId } = await params;
   const id = parsePlayerId(rawId);

@@ -39,7 +39,7 @@ export default async function MatchHistoryPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const session = await getSession();
-  if (!session) redirect('/login');
+  if (!session) redirect('/login?next=%2Fmatches');
 
   const { page: rawPage } = await searchParams;
   const parsed = parsePagination(typeof rawPage === 'string' ? rawPage : null, null);

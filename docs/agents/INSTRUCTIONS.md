@@ -58,6 +58,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation, player profiles and legacy match backfill |
+| `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |

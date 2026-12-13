@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import KeepNextLink from '@/components/KeepNextLink';
+import { safeNextPath } from '@/lib/redirect';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -60,7 +62,9 @@ export default function RegisterPage() {
     if (!res.ok) {
       setError(data.error);
     } else {
-      router.push('/dashboard');
+      // A visitor who came from /login?next=... goes on to that page.
+      const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+      router.push(next ?? '/dashboard');
       router.refresh();
     }
   };
@@ -226,9 +230,9 @@ export default function RegisterPage() {
           {/* Sign In Link */}
           <p className="text-center text-gray-400 mt-6 text-sm">
             Already a player?{' '}
-            <Link href="/login" className="text-green-400 hover:text-green-300 font-bold transition">
+            <KeepNextLink href="/login" className="text-green-400 hover:text-green-300 font-bold transition">
               Sign in here
-            </Link>
+            </KeepNextLink>
           </p>
         </div>
 

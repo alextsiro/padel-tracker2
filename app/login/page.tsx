@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import KeepNextLink from '@/components/KeepNextLink';
+import { safeNextPath } from '@/lib/redirect';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,7 +34,9 @@ export default function LoginPage() {
       if (rememberMe) {
         localStorage.setItem('rememberedEmail', form.email);
       }
-      router.push('/dashboard');
+      // Back to the page that sent the visitor here (?next=), if it is a path on this site.
+      const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+      router.push(next ?? '/dashboard');
       router.refresh();
     }
   };
@@ -131,9 +135,9 @@ export default function LoginPage() {
           {/* Sign Up Link */}
           <p className="text-center text-gray-400 text-sm">
             Don&apos;t have an account?{' '}
-            <Link href="/register" className="text-green-400 hover:text-green-300 font-bold transition">
+            <KeepNextLink href="/register" className="text-green-400 hover:text-green-300 font-bold transition">
               Create one free
-            </Link>
+            </KeepNextLink>
           </p>
 
           {/* Forgot Password Link */}

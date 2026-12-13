@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { getDb } from '@/lib/db';
 import { getJwtSecret, signToken } from '@/lib/auth';
-import { legacyNameKey } from '@/lib/players';
+import { legacyNameKey, nameLengthError, normalizeUsername } from '@/lib/players';
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,10 +26,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `${field} must be a string` }, { status: 400 });
       }
     }
-    const { username, email, password } = body as { username?: string; email?: string; password?: string };
+    const { username: rawUsername, email, password } = body as { username?: string; email?: string; password?: string };
 
-    if (!username || !email || !password) {
+    if (!rawUsername || !email || !password) {
       return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
+    }
+
+    // The same rules as player names: trimmed, inner whitespace collapsed,
+    // 2 to 40 characters. The normalised name is the one stored.
+    const username = normalizeUsername(rawUsername);
+    const usernameError = nameLengthError(username, 'Username');
+    if (usernameError) {
+      return NextResponse.json({ error: usernameError }, { status: 400 });
     }
 
     if (password.length < 6) {

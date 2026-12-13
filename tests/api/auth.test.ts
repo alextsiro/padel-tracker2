@@ -285,7 +285,42 @@ describe('POST /api/auth/register', () => {
       sql: 'SELECT username, username_key FROM users WHERE email = ?',
       args: ['zoe@test.com'],
     });
-    expect(rows[0]).toMatchObject({ username: 'ZOË  Lee', username_key: 'zoë lee' });
+    // Stored normalised, like a player name: inner whitespace collapsed.
+    expect(rows[0]).toMatchObject({ username: 'ZOË Lee', username_key: 'zoë lee' });
+  });
+
+  it('trims the username and stores the trimmed name', async () => {
+    const res = await register(
+      post('/api/auth/register', { username: '  Ana  ', email: 'ana@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.username).toBe('Ana');
+    expect((await verifyToken(body.token))?.username).toBe('Ana');
+    const row = await userRow('ana@test.com');
+    expect(row.username).toBe('Ana');
+  });
+
+  it.each([
+    ['   ', 'Username must be at least 2 characters'],
+    ['A', 'Username must be at least 2 characters'],
+    ['  B  ', 'Username must be at least 2 characters'],
+    ['x'.repeat(41), 'Username must be at most 40 characters'],
+  ])('rejects an invalid username with 400 (%j)', async (username, error) => {
+    const email = `invalid-${username.trim().length}@test.com`;
+    const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(await userRow(email)).toBeUndefined();
+  });
+
+  it('accepts usernames of exactly 2 and 40 characters', async () => {
+    for (const username of ['Bo', 'y'.repeat(40)]) {
+      const email = `len${username.length}@test.com`;
+      const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+      expect(res.status).toBe(201);
+      expect((await userRow(email)).username).toBe(username);
+    }
   });
 
   it('claims the lowest-id guest when several guests share the name key', async () => {

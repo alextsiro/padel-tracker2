@@ -228,6 +228,15 @@ expect_status 200
 [ "$(json_get "j['id']")" = "$ALEX_ID" ] || fail "ALEX resolved to a different id than Alex ($ALEX_ID); body: $BODY"
 ok
 
+STEP='POST /api/users rejects a body that is not a JSON object with 400'
+request POST /api/users 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+request POST /api/users 'null'
+expect_status 400
+expect_body '"Invalid JSON body"'
+ok
+
 STEP='CORS preflight allows the configured origin'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

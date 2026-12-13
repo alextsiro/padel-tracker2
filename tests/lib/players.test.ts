@@ -113,4 +113,31 @@ describe('searchUsers', () => {
     expect(all.length).toBeGreaterThan(1);
     expect(await searchUsers(db, '', 0)).toHaveLength(1);
   });
+
+  it('treats _ and % in the query as literal characters, not wildcards', async () => {
+    await findOrCreatePlayer(db, 'Ann_Lee');
+    await findOrCreatePlayer(db, 'Top 10% Club');
+    await findOrCreatePlayer(db, 'Back\\Slash');
+
+    const underscore = await searchUsers(db, '_', 50);
+    expect(underscore.map((u) => u.username)).toEqual(['Ann_Lee']);
+
+    const percent = await searchUsers(db, '%', 50);
+    expect(percent.map((u) => u.username)).toEqual(['Top 10% Club']);
+
+    const backslash = await searchUsers(db, '\\', 50);
+    expect(backslash.map((u) => u.username)).toEqual(['Back\\Slash']);
+
+    // An underscore must not stand in for another character.
+    expect(await searchUsers(db, 'Ann_', 50)).toHaveLength(1);
+    expect(await searchUsers(db, 'Al_x', 50)).toEqual([]);
+  });
+
+  it('ranks a literal prefix match containing a wildcard character first', async () => {
+    await findOrCreatePlayer(db, 'Zed_One');
+    await findOrCreatePlayer(db, 'AZed_Two');
+    await findOrCreatePlayer(db, 'ZedXOne');
+    const found = await searchUsers(db, 'zed_', 50);
+    expect(found.map((u) => u.username)).toEqual(['Zed_One', 'AZed_Two']);
+  });
 });

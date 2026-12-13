@@ -140,6 +140,11 @@ export async function resolvePlayer(
   throw new Error('Player must include userId or username');
 }
 
+/** Escape LIKE wildcards so the term matches literally (use with ESCAPE '\'). */
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 export async function searchUsers(
   db: Client,
   query: string,
@@ -161,17 +166,18 @@ export async function searchUsers(
     }));
   }
 
+  const escaped = escapeLike(q);
   const { rows } = await db.execute({
     sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
           FROM users
-          WHERE username LIKE ? COLLATE NOCASE
+          WHERE username LIKE ? ESCAPE '\\' COLLATE NOCASE
           ORDER BY
             CASE WHEN LOWER(username) = LOWER(?) THEN 0
-                 WHEN LOWER(username) LIKE LOWER(?) THEN 1
+                 WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
                  ELSE 2 END,
             username COLLATE NOCASE ASC
           LIMIT ?`,
-    args: [`%${q}%`, q, `${q}%`, capped],
+    args: [`%${escaped}%`, q, `${escaped}%`, capped],
   });
 
   return rows.map((r) => ({

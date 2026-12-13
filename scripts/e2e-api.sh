@@ -155,6 +155,15 @@ expect_body '"Alex"'
 [ "$(json_get "j['userId']")" = "$ALEX_ID" ] || fail "login returned another user; body: $BODY"
 ok
 
+STEP='register and login reject a body that is not JSON with 400'
+request POST /api/auth/register 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+request POST /api/auth/login 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+ok
+
 STEP='session cookie authenticates /api/me'
 request GET /api/me
 expect_status 200
@@ -226,6 +235,15 @@ STEP='ALEX resolves to the same user id'
 request POST /api/users '{"username":"ALEX"}'
 expect_status 200
 [ "$(json_get "j['id']")" = "$ALEX_ID" ] || fail "ALEX resolved to a different id than Alex ($ALEX_ID); body: $BODY"
+ok
+
+STEP='POST /api/users rejects a body that is not a JSON object with 400'
+request POST /api/users 'not json'
+expect_status 400
+expect_body '"Invalid JSON body"'
+request POST /api/users 'null'
+expect_status 400
+expect_body '"Invalid JSON body"'
 ok
 
 STEP='CORS preflight allows the configured origin'

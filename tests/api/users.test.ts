@@ -60,6 +60,14 @@ function authedPost(body: unknown): NextRequest {
   return post(body, { authorization: `Bearer ${token}` });
 }
 
+function authedRawPost(raw: string): NextRequest {
+  return new NextRequest('http://test/api/users', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: raw,
+  });
+}
+
 type UserOut = { id: number; username: string; is_guest: boolean };
 
 async function users(res: Response): Promise<UserOut[]> {
@@ -212,5 +220,27 @@ describe('POST /api/users', () => {
     const long = await POST(authedPost({ username: 'x'.repeat(41) }));
     expect(long.status).toBe(400);
     expect(await long.json()).toEqual({ error: 'Player name must be at most 40 characters' });
+  });
+
+  it.each(['not json', '{', ''])('returns 400 for a body that is not JSON (%j)', async (raw) => {
+    const res = await POST(authedRawPost(raw));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+  });
+
+  it.each(['null', '"x"', '42', '[]', '[{"username":"Alex"}]'])(
+    'returns 400 for a JSON body that is not an object (%s)',
+    async (raw) => {
+      const res = await POST(authedRawPost(raw));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+    }
+  );
+
+  it('returns 401 for a malformed body without a session', async () => {
+    const res = await POST(
+      new NextRequest('http://test/api/users', { method: 'POST', body: 'not json' })
+    );
+    expect(res.status).toBe(401);
   });
 });

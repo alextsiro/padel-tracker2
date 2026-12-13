@@ -54,7 +54,7 @@ Usernames and player names follow one rule: 2 to 40 characters after trimming an
 
 | Method and path | Auth | Purpose |
 |---|---|---|
-| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password` (`400` unless the username is 2 to 40 characters after trimming, at least 2 of them visible; the trimmed name, with inner whitespace collapsed, is stored), or claim the guest profile with that username (usernames match regardless of Unicode case and extra whitespace; `409` if an account already has it); sets the session cookie and also returns the token |
+| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password` (`400` unless the username is 2 to 40 characters after trimming, at least 2 of them visible; the trimmed name, with inner whitespace collapsed, is stored), or claim the guest profile with that username (usernames match regardless of Unicode case and extra whitespace; the lowest-id matching guest is claimed and renamed to the name as registered; `409` if an account already has it, or if legacy data holds another guest under exactly that name, such as guests `ana` and `Ana` when registering `Ana`: no guest is claimed or merged then); sets the session cookie and also returns the token |
 | `POST /api/auth/login` | No | Sign in with `email`, `password`; sets the session cookie and also returns the token. Guest profiles cannot sign in (`403`) |
 | `POST /api/auth/logout` | No | Clears the session cookie |
 | `POST /api/device/code` | No | Start pairing a watch. Returns `{ device_code, user_code, verification_path: "/link", expires_in: 600, interval: 5 }`. `user_code` is 6 characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0/O, 1/I); the watch shows it and keeps `device_code` secret. `429` with `Retry-After` after 10 codes per IP in a 10-minute window |
@@ -81,7 +81,7 @@ A client whose connection drops (the watch's Bluetooth link to the phone does of
 - Keys belong to the user who sent them: the same key from another user records a separate match. A key is free again once its match is deleted.
 - Requests without a key behave exactly as before. The key is never returned in match lists.
 
-Cross-origin browser clients should use `client_id`: the CORS preflight does not allow the `Idempotency-Key` header.
+Cross-origin browser clients on an allowed origin can use either: the CORS preflight allows the `Idempotency-Key` header along with `Content-Type` and `Authorization`.
 
 `proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 

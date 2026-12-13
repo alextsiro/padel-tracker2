@@ -15,7 +15,7 @@ const ids: Record<string, number> = {};
 beforeAll(async () => {
   db = await freshDb();
   const res = await db.execute(
-    `INSERT INTO users (username, email, password) VALUES ('Alex', 'alex@test.com', 'secret-hash')`
+    `INSERT INTO users (username, username_key, email, password) VALUES ('Alex', 'alex', 'alex@test.com', 'secret-hash')`
   );
   ids.Alex = Number(res.lastInsertRowid);
   for (const name of ['Bob', 'Cara', 'Dana', 'Idle']) {

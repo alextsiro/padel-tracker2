@@ -4,6 +4,7 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { GET, POST } from '@/app/api/users/route';
 import { signToken } from '@/lib/auth';
+import { legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 const FILLER_COUNT = 55;
@@ -14,8 +15,8 @@ let token: string;
 async function addUser(username: string, isGuest = 0): Promise<void> {
   const slug = username.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   await db.execute({
-    sql: 'INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, ?)',
-    args: [username, `${slug}@test.com`, 'hashed-password-value', isGuest],
+    sql: 'INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, ?)',
+    args: [username, legacyNameKey(username), `${slug}@test.com`, 'hashed-password-value', isGuest],
   });
 }
 

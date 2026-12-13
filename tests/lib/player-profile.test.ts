@@ -39,7 +39,7 @@ beforeAll(async () => {
   db = await freshDb();
   // A registered user (with email and password) to check they never leak.
   const res = await db.execute({
-    sql: `INSERT INTO users (username, email, password) VALUES ('Reg', 'reg@test.com', 'secret-hash')`,
+    sql: `INSERT INTO users (username, username_key, email, password) VALUES ('Reg', 'reg', 'reg@test.com', 'secret-hash')`,
     args: [],
   });
   ids.Reg = Number(res.lastInsertRowid);

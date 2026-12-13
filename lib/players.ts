@@ -13,13 +13,17 @@ export function normalizeUsername(name: string): string {
 }
 
 /**
- * The one key that groups legacy free-text player names (#72): the name after
+ * The one key that matches player names everywhere: the name after
  * normalizeUsername() (trimmed, inner whitespace collapsed to one space), then
  * JavaScript toLowerCase(), which folds case for all of Unicode ("Ivy " and
  * "ivy" share a key, and so do "Émile" and "émile"). SQLite LOWER() only folds
- * ASCII, so legacy-name grouping must use this key in JavaScript, never SQL.
- * Used by the legacy fallback in computeLeaderboard() and by
- * backfillMatchPlayers() in lib/stats.ts, so both group names the same way.
+ * ASCII, so the key is computed in JavaScript, never SQL.
+ *
+ * It is stored as users.username_key (migration 002), which must be set on
+ * every insert of a user and every rename; live lookups match on that column
+ * and pick the lowest id when several users share a key (#81). The legacy
+ * fallback in computeLeaderboard() and backfillMatchPlayers() in lib/stats.ts
+ * group free-text names with the same key (#72), also lowest id first.
  */
 export function legacyNameKey(name: string): string {
   return normalizeUsername(name).toLowerCase();
@@ -43,8 +47,8 @@ export async function findUserByUsername(
 
   const { rows } = await db.execute({
     sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
-          FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1`,
-    args: [name],
+          FROM users WHERE username_key = ? ORDER BY id LIMIT 1`,
+    args: [legacyNameKey(name)],
   });
 
   if (rows.length === 0) return null;
@@ -83,7 +87,7 @@ function checkedPlayerName(username: string): string {
   return name;
 }
 
-/** Find existing user by case-insensitive username, or create a guest player. */
+/** Find an existing user by name key (lowest id first), or create a guest player. */
 export async function findOrCreatePlayer(
   db: Client,
   username: string
@@ -100,8 +104,8 @@ export async function findOrCreatePlayer(
 
   try {
     const result = await db.execute({
-      sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
-      args: [name, email, hashed],
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
+      args: [name, legacyNameKey(name), email, hashed],
     });
     return {
       id: Number(result.lastInsertRowid),
@@ -164,7 +168,7 @@ async function lookupPlayerByName(db: Client, username: string): Promise<PlayerL
 
 /**
  * Resolve a player slot without creating a guest. A valid `userId` wins;
- * otherwise the name is matched case-insensitively, then by guest email. An
+ * otherwise the name is matched by its key (lowest id first), then by guest email. An
  * unknown name comes back as a `guest` to create later with
  * `insertGuestStatement()`, for example inside the same write batch that uses it.
  */
@@ -199,13 +203,14 @@ export async function lookupPlayer(
  */
 export async function insertGuestStatement(guest: NewGuest): Promise<InStatement> {
   const hashed = await bcrypt.hash(randomUUID(), 10);
+  const key = legacyNameKey(guest.username);
   return {
-    sql: `INSERT INTO users (username, email, password, is_guest)
-          SELECT ?, ?, ?, 1
+    sql: `INSERT INTO users (username, username_key, email, password, is_guest)
+          SELECT ?, ?, ?, ?, 1
           WHERE NOT EXISTS (
-            SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) OR email = ?
+            SELECT 1 FROM users WHERE username_key = ? OR email = ?
           )`,
-    args: [guest.username, guest.email, hashed, guest.username, guest.email],
+    args: [guest.username, key, guest.email, hashed, key, guest.email],
   };
 }
 
@@ -216,10 +221,10 @@ export async function insertGuestStatement(guest: NewGuest): Promise<InStatement
 export function guestIdExpression(guest: NewGuest): { sql: string; args: string[] } {
   return {
     sql: `COALESCE(
-            (SELECT id FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1),
+            (SELECT id FROM users WHERE username_key = ? ORDER BY id LIMIT 1),
             (SELECT id FROM users WHERE email = ?)
           )`,
-    args: [guest.username, guest.email],
+    args: [legacyNameKey(guest.username), guest.email],
   };
 }
 
@@ -257,14 +262,14 @@ export async function searchUsers(
   const { rows } = await db.execute({
     sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
           FROM users
-          WHERE username LIKE ? ESCAPE '\\' COLLATE NOCASE
+          WHERE username LIKE ? ESCAPE '\\' COLLATE NOCASE OR username_key = ?
           ORDER BY
-            CASE WHEN LOWER(username) = LOWER(?) THEN 0
+            CASE WHEN username_key = ? THEN 0
                  WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
                  ELSE 2 END,
             username COLLATE NOCASE ASC
           LIMIT ?`,
-    args: [`%${escaped}%`, q, `${escaped}%`, capped],
+    args: [`%${escaped}%`, legacyNameKey(q), legacyNameKey(q), `${escaped}%`, capped],
   });
 
   return rows.map((r) => ({

@@ -17,8 +17,8 @@ beforeAll(async () => {
   // A registered (non-guest) user whose name has a non-ASCII capital. SQLite
   // LOWER only folds ASCII, so a SQL lookup of "émile" does not find "Émile".
   const reg = await db.execute({
-    sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
-    args: ['Émile', 'emile@test.com', 'hash'],
+    sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+    args: ['Émile', 'émile', 'emile@test.com', 'hash'],
   });
   emileId = Number(reg.lastInsertRowid);
 

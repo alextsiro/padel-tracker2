@@ -35,7 +35,7 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | Path | Access | What it shows |
 |---|---|---|
 | `/` | Public | Landing page; signed-in users are redirected to `/dashboard` |
-| `/register` | Public | Create an account (username, email, password of at least 6 characters). Registering with the username of an existing guest profile claims that profile and its matches |
+| `/register` | Public | Create an account (username, email, password of at least 6 characters). Usernames match regardless of case (for all of Unicode, so "Émile" and "émile" are the same name) and of extra whitespace: such a variant of a registered username is refused, and registering with a variant of an existing guest profile's username claims that profile and its matches |
 | `/login` | Public | Sign in with email and password |
 | `/dashboard` | Signed in | Match and player totals, and the latest matches; redirects to `/login` otherwise |
 | `/matches` | Signed in | Match history, newest first, 20 per page with previous and next links; redirects to `/login` otherwise |
@@ -52,12 +52,12 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 
 | Method and path | Auth | Purpose |
 |---|---|---|
-| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password`, or claim the guest profile with that username; sets the session cookie and also returns the token |
+| `POST /api/auth/register` | No | Create an account from `username`, `email`, `password`, or claim the guest profile with that username (usernames match regardless of Unicode case and extra whitespace; `409` if an account already has it); sets the session cookie and also returns the token |
 | `POST /api/auth/login` | No | Sign in with `email`, `password`; sets the session cookie and also returns the token. Guest profiles cannot sign in (`403`) |
 | `POST /api/auth/logout` | No | Clears the session cookie |
 | `GET /api/me` | Optional | The current user, or `{ "user": null }` |
 | `GET /api/users?q=&limit=` | Auth | Search players by username (default limit 20) |
-| `POST /api/users` | Auth | Find a player by `username`, or create a guest profile (`201` when created) |
+| `POST /api/users` | Auth | Find a player by `username` (regardless of Unicode case and extra whitespace), or create a guest profile (`201` when created) |
 | `GET /api/matches` | Auth | Matches newest first (`created_at` then `id`, descending), paged by `page` (from 1, default 1) and `pageSize` (default 50, values above 50 are capped). Returns `{ matches, total, page, pageSize }`; a page past the end has an empty `matches`. `page` or `pageSize` that is not a whole number of at least 1 returns 400 |
 | `POST /api/matches` | Auth | Record a match from `team1_player1`, `team1_player2`, `team2_player1`, `team2_player2` and `team1_sets`, `team2_sets` |
 | `PATCH /api/matches/[id]` | Auth | Replace the players and sets of a match; only its creator (`created_by`) may. Same body as `POST /api/matches`. Returns `{ message, matchId, players }`. `400` for a malformed id or invalid body, `403` for another user, `404` for an unknown id |

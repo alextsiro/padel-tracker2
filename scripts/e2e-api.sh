@@ -142,6 +142,15 @@ expect_status 200
 expect_body '"user":null'
 ok
 
+# Before Alex registers, so the session cookie ends up as Alex's.
+STEP='register rejects a Unicode case variant of a taken username with 409'
+request POST /api/auth/register '{"username":"\u00c9mile","email":"emile@e2e.test","password":"password123"}'
+expect_status 201
+request POST /api/auth/register '{"username":"\u00e9mile","email":"emile2@e2e.test","password":"password123"}'
+expect_status 409
+expect_body '"Username or email already taken"'
+ok
+
 STEP='register Alex'
 request POST /api/auth/register '{"username":"Alex","email":"alex@e2e.test","password":"password123"}'
 expect_status 201
@@ -209,6 +218,12 @@ request POST /api/users '{"username":"bob"}'
 expect_status 200
 expect_body '"created":false'
 [ "$(json_get "j['id']")" = "$BOB_ID" ] || fail "bob resolved to a different id than Bob ($BOB_ID); body: $BODY"
+ok
+
+STEP='a Unicode case variant resolves to the registered user'
+request POST /api/users '{"username":"\u00c9MILE"}'
+expect_status 200
+expect_body '"created":false'
 ok
 
 STEP='create guests Cara and Dana'

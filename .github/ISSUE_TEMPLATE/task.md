@@ -20,7 +20,8 @@ What to build and why, in a short paragraph. State the context an agent needs.
 Blocked by #<n> / none
 
 ## Agent
-Role: <backend | frontend | testing | infra | docs>
+<!-- Labels: one agent:<role> matching Role below, plus area:<auth | ci | db | flutter | garmin | matches | players | stats | ui> -->
+Role: <backend | frontend | testing | infra | docs | garmin>
 Out of scope: what not to touch
 
 ## Reference

@@ -93,6 +93,7 @@ async function count(db: Client, table: string): Promise<number> {
 afterEach(() => {
   while (openClients.length) openClients.pop()!.close();
   vi.doUnmock('../../lib/stats');
+  vi.doUnmock('@libsql/client');
 });
 
 describe('getDb on an empty database', () => {
@@ -349,6 +350,98 @@ describe('migrating old schemas', () => {
     await initDb(url);
     expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
+  });
+});
+
+// Bug #41: a failed init used to be cached, so every later getDb() call
+// rejected until the process restarted.
+describe('retrying a failed initialisation', () => {
+  const blockedLegacyDb = () =>
+    seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      `CREATE TRIGGER block_delete BEFORE DELETE ON match_players
+       BEGIN SELECT RAISE(ABORT, 'delete blocked'); END`,
+    ]);
+
+  /** Load lib/db with createClient wrapped so the test sees every client it opens. */
+  async function loadTrackingClients(url: string) {
+    vi.resetModules();
+    const created: Client[] = [];
+    vi.doMock('@libsql/client', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@libsql/client')>();
+      return {
+        ...actual,
+        createClient: (config: Parameters<typeof actual.createClient>[0]) => {
+          const c = actual.createClient(config);
+          created.push(c);
+          return c;
+        },
+      };
+    });
+    process.env.TURSO_DATABASE_URL = url;
+    const { getDb } = await import('../../lib/db');
+    return { getDb, created };
+  }
+
+  it('retries on the next getDb() call once the cause is gone', async () => {
+    const url = await blockedLegacyDb();
+    const { getDb, created } = await loadTrackingClients(url);
+
+    await expect(getDb()).rejects.toThrow('delete blocked');
+
+    const raw = createClient({ url });
+    openClients.push(raw);
+    await raw.execute(`DROP TRIGGER block_delete`);
+
+    const db = await getDb();
+    openClients.push(db);
+    expect(await columns(db, 'matches')).toContain('team1_player1');
+    expect(await count(db, 'matches')).toBe(0);
+    expect(await columns(db, 'match_players')).toContain('position');
+
+    // The failed client was closed and replaced, not leaked.
+    expect(created).toHaveLength(2);
+    expect(created[0].closed).toBe(true);
+    expect(created[1]).toBe(db);
+    expect(db.closed).toBe(false);
+    expect(await getDb()).toBe(db);
+  });
+
+  it('rejects every caller of a failed attempt, then retries once', async () => {
+    const url = await blockedLegacyDb();
+    const { getDb, created } = await loadTrackingClients(url);
+
+    const results = await Promise.allSettled([getDb(), getDb()]);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect(created).toHaveLength(1);
+
+    // Still failing: each new attempt opens one client and closes it again.
+    await expect(getDb()).rejects.toThrow('delete blocked');
+    expect(created).toHaveLength(2);
+    expect(created.every((c) => c.closed)).toBe(true);
+  });
+
+  it('lets two instances migrate the same legacy database at once', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+    ]);
+    process.env.TURSO_DATABASE_URL = url;
+    vi.resetModules();
+    const a = await import('../../lib/db');
+    vi.resetModules();
+    const b = await import('../../lib/db');
+    expect(a.getDb).not.toBe(b.getDb);
+
+    const [dbA, dbB] = await Promise.all([a.getDb(), b.getDb()]);
+    openClients.push(dbA, dbB);
+    expect(await columns(dbA, 'matches')).toContain('team1_player1');
+    expect(await count(dbB, 'matches')).toBe(0);
   });
 });
 

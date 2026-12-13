@@ -59,4 +59,4 @@ The watch app is a Garmin Connect IQ **watch app** written in Monkey C. It calls
 - Dependencies: do not add, remove or upgrade packages beyond what the issue needs.
 - Never commit secrets, `.env*` files or database files (`data/*.db`).
 - Never commit Garmin developer keys or Connect IQ build output (`garmin/bin/`, `*.prg`, `*.iq`).
-- The Garmin target device list and minimum API level in [INSTRUCTIONS.md](INSTRUCTIONS.md#target-devices). Only the repository owner changes them.
+- The Garmin target device list and minimum API level in [INSTRUCTIONS.md](INSTRUCTIONS.md#target-devices). Only the repository owner changes them, or an issue that explicitly asks for it (such as #96 confirming the ids).

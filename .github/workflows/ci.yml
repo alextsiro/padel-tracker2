@@ -22,3 +22,12 @@ jobs:
       # Fails when a test fails or coverage drops below the 70% threshold
       # set in vitest.config.mts.
       - run: npm run test:coverage
+      # Keep the coverage report downloadable from the workflow run, also
+      # when the gate fails, so a red check can be inspected.
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: warn

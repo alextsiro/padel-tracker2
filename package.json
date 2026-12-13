@@ -7,7 +7,6 @@
         "build": "next build",
         "start": "next start",
         "lint": "eslint",
-        "test:players": "tsx scripts/test-player-flow.mts",
         "test:e2e": "bash scripts/e2e-api.sh",
         "flutter:build": "bash scripts/build-flutter-web.sh",
         "test": "vitest run",

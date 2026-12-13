@@ -34,7 +34,7 @@ Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', 
 - New or changed logic in `lib/`: unit tests for the normal path, each validation error and each branch that changes the result.
 - New or changed route handler: tests that call the exported handler with a `NextRequest` and check status and body for success, invalid input and unauthenticated access.
 - Bug fix: a test that fails without the fix.
-- Schema change: a test that the migration works on a database with the previous schema.
+- Schema change: a new migration in `lib/migrations/` with a test that it works on a database with the previous schema. `schemaSnapshot()` in `tests/helpers.ts` compares schemas; `tests/lib/db.test.ts` checks that every legacy database ends at the same schema as a fresh one.
 - UI-only changes do not need unit tests today, but must not lower coverage.
 
 ## Coverage

@@ -22,8 +22,9 @@ beforeAll(async () => {
   shortMatch = await insertMatch(db, ['AtoAnn', 'X', 'AtoBen', 'AtoCid'], [2, 1], creator);
   longMatch = await insertMatch(db, ['AtoAnn', 'AtoBen', 'L'.repeat(41), 'AtoCid'], [0, 2], creator);
   blankMatch = await insertMatch(db, ['AtoAnn', 'AtoBen', 'AtoCid', '   '], [1, 1], creator);
-  // A later legacy match with valid names only.
-  laterMatch = await insertMatch(db, ['AtoDee', 'AtoEli', 'AtoFay', 'AtoGus'], [2, 0], creator);
+  // A later legacy match with valid names only. AtoAnn plays in it too, in
+  // another spelling, so the backfill creates a user for her.
+  laterMatch = await insertMatch(db, ['AtoDee', 'AtoEli', 'ATOANN ', 'AtoGus'], [2, 0], creator);
 });
 
 afterAll(() => {
@@ -32,6 +33,11 @@ afterAll(() => {
 
 function entry(board: LeaderboardEntry[], name: string): LeaderboardEntry | undefined {
   return board.find((e) => e.player_name === name);
+}
+
+/** All rows whose name has this lowercase key; a player must have one. */
+function rowsFor(board: LeaderboardEntry[], key: string): LeaderboardEntry[] {
+  return board.filter((e) => e.player_name.trim().toLowerCase() === key);
 }
 
 async function linkCount(matchId: number): Promise<number> {
@@ -45,7 +51,9 @@ async function linkCount(matchId: number): Promise<number> {
 describe('backfillMatchPlayers with an unlinkable legacy match', () => {
   it('counts the unlinkable matches for their players before the backfill', async () => {
     const board = await computeLeaderboard(db);
-    expect(entry(board, 'AtoAnn')).toMatchObject({ matches_played: 3, wins: 1, draws: 1, losses: 1 });
+    const ann = rowsFor(board, 'atoann');
+    expect(ann).toHaveLength(1);
+    expect(ann[0]).toMatchObject({ matches_played: 4, wins: 1, draws: 1, losses: 2 });
     expect(entry(board, 'X')).toMatchObject({ matches_played: 1, wins: 1 });
   });
 
@@ -61,9 +69,11 @@ describe('backfillMatchPlayers with an unlinkable legacy match', () => {
 
   it('keeps the unlinkable matches for all their players after the backfill', async () => {
     const board = await computeLeaderboard(db);
-    const ann = entry(board, 'AtoAnn');
-    expect(ann).toMatchObject({ matches_played: 3, wins: 1, draws: 1, losses: 1 });
-    expect(ann?.user_id).toBeLessThan(0);
+    // One row for AtoAnn, her linked user, with the unlinked matches too (#80).
+    const ann = rowsFor(board, 'atoann');
+    expect(ann).toHaveLength(1);
+    expect(ann[0]).toMatchObject({ matches_played: 4, wins: 1, draws: 1, losses: 2 });
+    expect(ann[0].user_id).toBeGreaterThan(0);
     expect(entry(board, 'AtoBen')).toMatchObject({ matches_played: 3 });
     expect(entry(board, 'AtoCid')).toMatchObject({ matches_played: 3 });
     expect(entry(board, 'X')).toMatchObject({ matches_played: 1, wins: 1 });
@@ -75,7 +85,7 @@ describe('backfillMatchPlayers with an unlinkable legacy match', () => {
 
   it('creates no guest for a match it leaves unlinked', async () => {
     const { rows } = await db.execute(
-      `SELECT username FROM users WHERE username IN ('AtoAnn', 'AtoBen', 'AtoCid') OR LENGTH(username) < 2`
+      `SELECT username FROM users WHERE username IN ('AtoBen', 'AtoCid') OR LENGTH(username) < 2`
     );
     expect(rows).toHaveLength(0);
   });
@@ -83,5 +93,41 @@ describe('backfillMatchPlayers with an unlinkable legacy match', () => {
   it('leaves the unlinkable matches alone on the next run', async () => {
     expect(await backfillMatchPlayers(db)).toBe(0);
     expect(await linkCount(shortMatch)).toBe(0);
+  });
+});
+
+describe('backfillMatchPlayers with a database error on one match', () => {
+  it('writes nothing for that match and links the next one', async () => {
+    const failing = await insertMatch(db, ['ErrAnn', 'ErrBen', 'ErrCid', 'ErrDee'], [2, 0], creator);
+    const next = await insertMatch(db, ['NxtAnn', 'NxtBen', 'NxtCid', 'NxtDee'], [0, 2], creator);
+    const batch = vi.spyOn(db, 'batch').mockRejectedValueOnce(new Error('UNIQUE constraint failed'));
+    warn.mockClear();
+    try {
+      expect(await backfillMatchPlayers(db)).toBe(1);
+    } finally {
+      batch.mockRestore();
+    }
+
+    expect(await linkCount(failing)).toBe(0);
+    expect(await linkCount(next)).toBe(4);
+    expect(warn).toHaveBeenCalledWith(
+      `match_players backfill could not link match ${failing}:`,
+      expect.any(Error)
+    );
+    const { rows } = await db.execute(`SELECT id FROM users WHERE username LIKE 'Err%'`);
+    expect(rows).toHaveLength(0);
+
+    // The match still counts through the legacy fallback, and the next run links it.
+    expect(entry(await computeLeaderboard(db), 'ErrAnn')).toMatchObject({ matches_played: 1, wins: 1 });
+    expect(await backfillMatchPlayers(db)).toBe(1);
+    expect(await linkCount(failing)).toBe(4);
+  });
+
+  it('gives two names with one guest email a single guest and link', async () => {
+    const match = await insertMatch(db, ['Mia-Rose', 'Mia Rose', 'MixCid', 'MixDee'], [1, 0], creator);
+    expect(await backfillMatchPlayers(db)).toBe(1);
+    expect(await linkCount(match)).toBe(3);
+    const { rows } = await db.execute(`SELECT username FROM users WHERE username LIKE 'Mia%'`);
+    expect(rows.map((r) => r.username)).toEqual(['Mia-Rose']);
   });
 });

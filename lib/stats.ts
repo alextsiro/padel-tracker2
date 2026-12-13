@@ -1,9 +1,12 @@
-import type { Client } from '@libsql/client';
+import type { Client, InStatement, ResultSet } from '@libsql/client';
 import {
-  findOrCreatePlayer,
+  guestIdExpression,
+  insertGuestStatement,
   legacyNameKey,
   lookupPlayer,
   normalizeUsername,
+  type NewGuest,
+  type PlayerLookup,
   type PlayerRef,
 } from './players';
 
@@ -96,7 +99,11 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
   // folding). backfillMatchPlayers() links names by the same key, so the
   // totals are the same before and after a backfill (#72). Two different
   // names never share a row (a character-code sum merged anagrams, #44).
+  // A name whose key belongs to a user counts for that user (the lowest id
+  // wins, as in the backfill), so a match the backfill leaves unlinked does
+  // not split a player into a user row and a legacy row (#80).
   const legacy = new Map<string, Acc>();
+  const userByKey = orphanMatches.length > 0 ? await usersByLegacyKey(db) : new Map<string, PlayerRef>();
 
   for (const m of orphanMatches) {
     const slots: { name: string; team: number }[] = [
@@ -116,8 +123,20 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
       const key = legacyNameKey(slot.name);
       if (counted.has(key)) continue;
       counted.add(key);
-      let s = legacy.get(key);
-      if (!s) {
+      const user = userByKey.get(key);
+      let s = user ? stats[user.id] : legacy.get(key);
+      if (!s && user) {
+        s = {
+          user_id: user.id,
+          player_name: user.username,
+          wins: 0,
+          losses: 0,
+          draws: 0,
+          setsFor: 0,
+          setsAgainst: 0,
+        };
+        stats[user.id] = s;
+      } else if (!s) {
         s = {
           user_id: 0, // assigned below, once all legacy names are known
           // First spelling seen, trimmed the way the backfill stores it.
@@ -178,6 +197,17 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     );
 }
 
+/** Every user by legacyNameKey(username); when several share a key, the lowest id wins. */
+async function usersByLegacyKey(db: Client): Promise<Map<string, PlayerRef>> {
+  const byKey = new Map<string, PlayerRef>();
+  const { rows: users } = await db.execute(`SELECT id, username FROM users ORDER BY id`);
+  for (const u of users) {
+    const key = legacyNameKey(String(u.username));
+    if (!byKey.has(key)) byKey.set(key, { id: Number(u.id), username: String(u.username) });
+  }
+  return byKey;
+}
+
 /**
  * Link existing free-text match rows to users via match_players.
  *
@@ -186,16 +216,17 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
  * computeLeaderboard() groups by, so every spelling with one key links to one
  * user and the totals do not change (#72). The match is done in JavaScript
  * because SQLite LOWER() only folds ASCII. When several users share a key,
- * the oldest (lowest id) wins; a key with no user gets a guest from
- * findOrCreatePlayer(), named after its first spelling.
+ * the oldest (lowest id) wins; a key with no user gets a guest named after
+ * its first spelling.
  *
  * Each match is linked whole or not at all (#80). All four slots are resolved
  * first without writing; a name that the player name rules reject (shorter
  * than 2 or longer than 40 characters after trimming) leaves the match
- * unlinked, so it keeps counting for all its players through the legacy
- * fallback, and the backfill goes on with the next match. Only then are the
- * match's new guests created and its links written in one write batch.
- * Returns the number of matches linked.
+ * unlinked, and it keeps counting through the legacy fallback. A resolved
+ * match creates its new guests and writes its links in one write batch, so a
+ * database error (for example a concurrent backfill linking the same match)
+ * writes nothing for it either. Either way the backfill goes on with the next
+ * match. Returns the number of matches linked.
  */
 export async function backfillMatchPlayers(db: Client): Promise<number> {
   const { rows: matches } = await db.execute(`
@@ -205,12 +236,7 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
   `);
   if (matches.length === 0) return 0;
 
-  const byKey = new Map<string, PlayerRef>();
-  const { rows: users } = await db.execute(`SELECT id, username FROM users ORDER BY id`);
-  for (const u of users) {
-    const key = legacyNameKey(String(u.username));
-    if (!byKey.has(key)) byKey.set(key, { id: Number(u.id), username: String(u.username) });
-  }
+  const byKey = await usersByLegacyKey(db);
 
   let linked = 0;
   for (const m of matches) {
@@ -222,46 +248,73 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
     ];
 
     // Resolve every slot before writing anything. A name with no user yet
-    // goes through lookupPlayer(), which checks it with the rules
-    // findOrCreatePlayer() applies but creates nothing.
-    const pending = new Map<string, PlayerRef | null>(); // null: guest to create
-    let unlinkable = false;
-    for (const slot of slots) {
-      const key = legacyNameKey(slot.name);
-      if (byKey.has(key) || pending.has(key)) continue;
-      try {
-        const found = await lookupPlayer(db, slot.name);
-        pending.set(key, 'player' in found ? found.player : null);
-      } catch (err) {
-        console.warn(`match_players backfill skipped match ${String(m.id)}:`, err);
-        unlinkable = true;
-        break;
+    // goes through lookupPlayer(), which checks it with the player name rules
+    // and finds an existing user by name or guest email, but creates nothing.
+    const targets = new Map<string, PlayerLookup>();
+    const guestsByEmail = new Map<string, NewGuest>();
+    try {
+      for (const slot of slots) {
+        const key = legacyNameKey(slot.name);
+        if (targets.has(key)) continue;
+        const known = byKey.get(key);
+        let target: PlayerLookup = known ? { player: known } : await lookupPlayer(db, slot.name);
+        if ('guest' in target) {
+          // Two names with one guest email (e.g. "Ann-Marie" and "Ann Marie")
+          // are one guest, as findOrCreatePlayer() would make them.
+          const same = guestsByEmail.get(target.guest.email);
+          if (same) target = { guest: same };
+          else guestsByEmail.set(target.guest.email, target.guest);
+        }
+        targets.set(key, target);
       }
-    }
-    if (unlinkable) continue;
-
-    // Every slot is valid: create the missing guests, then link the match.
-    for (const slot of slots) {
-      const key = legacyNameKey(slot.name);
-      if (byKey.has(key)) continue;
-      byKey.set(key, pending.get(key) ?? (await findOrCreatePlayer(db, slot.name)));
+    } catch (err) {
+      console.warn(`match_players backfill skipped match ${String(m.id)}:`, err);
+      continue;
     }
 
-    const seen = new Set<number>();
-    const links = [];
+    // Every slot is valid: create the new guests and link the match in one
+    // write batch, then read back the guests' ids.
+    const guests = [...guestsByEmail.values()];
+    const statements: InStatement[] = await Promise.all(guests.map(insertGuestStatement));
+    const seen = new Set<string>();
     for (const slot of slots) {
-      const player = byKey.get(legacyNameKey(slot.name)) as PlayerRef;
-      if (seen.has(player.id)) {
+      const target = targets.get(legacyNameKey(slot.name)) as PlayerLookup;
+      const identity = 'player' in target ? `user:${target.player.id}` : `guest:${target.guest.email}`;
+      if (seen.has(identity)) {
         // Duplicate name in same match — keep text display but skip second link
         continue;
       }
-      seen.add(player.id);
-      links.push({
-        sql: `INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)`,
-        args: [m.id, player.id, slot.team, slot.position],
+      seen.add(identity);
+      const userId =
+        'player' in target ? { sql: '?', args: [target.player.id] } : guestIdExpression(target.guest);
+      statements.push({
+        sql: `INSERT INTO match_players (match_id, user_id, team, position)
+              VALUES (?, ${userId.sql}, ?, ?)`,
+        args: [m.id, ...userId.args, slot.team, slot.position],
       });
     }
-    await db.batch(links, 'write');
+    for (const guest of guests) {
+      const id = guestIdExpression(guest);
+      statements.push({ sql: `SELECT ${id.sql} AS id`, args: id.args });
+    }
+
+    let results: ResultSet[];
+    try {
+      results = await db.batch(statements, 'write');
+    } catch (err) {
+      console.warn(`match_players backfill could not link match ${String(m.id)}:`, err);
+      continue;
+    }
+
+    const guestIds = new Map<NewGuest, PlayerRef>();
+    guests.forEach((guest, i) => {
+      const row = results[results.length - guests.length + i].rows[0];
+      guestIds.set(guest, { id: Number(row.id), username: guest.username });
+    });
+    for (const [key, target] of targets) {
+      if (byKey.has(key)) continue;
+      byKey.set(key, 'player' in target ? target.player : (guestIds.get(target.guest) as PlayerRef));
+    }
     linked++;
   }
   return linked;

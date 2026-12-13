@@ -132,8 +132,10 @@ describe('getDb on an empty database', () => {
       `SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%' ORDER BY name`
     );
     expect(idx.rows.map((r) => String(r.name))).toEqual([
+      'idx_device_pairings_expires',
       'idx_match_players_match',
       'idx_match_players_user',
+      'idx_rate_limits_window',
       'idx_users_username_key',
       'idx_users_username_nocase',
     ]);
@@ -576,6 +578,7 @@ describe('versioned migrations', () => {
   const ALL_VERSIONS = [
     [1, 'initial schema'],
     [2, 'username key'],
+    [3, 'device pairing'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

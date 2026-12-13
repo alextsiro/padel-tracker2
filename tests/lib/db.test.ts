@@ -1,0 +1,296 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { createClient, type Client } from '@libsql/client';
+
+// lib/db.ts caches its client and init promise in module state, so every
+// scenario writes its own database file and loads a fresh copy of the module.
+
+const LEGACY_USERS = `CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  password TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)`;
+
+const CURRENT_USERS = `CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  password TEXT NOT NULL,
+  is_guest INTEGER NOT NULL DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)`;
+
+const LEGACY_MATCHES = `CREATE TABLE matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team1_score INTEGER NOT NULL,
+  team2_score INTEGER NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+)`;
+
+const CURRENT_MATCHES = `CREATE TABLE matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team1_player1 TEXT NOT NULL,
+  team1_player2 TEXT NOT NULL,
+  team2_player1 TEXT NOT NULL,
+  team2_player2 TEXT NOT NULL,
+  team1_sets INTEGER NOT NULL,
+  team2_sets INTEGER NOT NULL,
+  created_by INTEGER NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (created_by) REFERENCES users(id)
+)`;
+
+const LEGACY_MATCH_PLAYERS = `CREATE TABLE match_players (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  team INTEGER NOT NULL CHECK(team IN (1, 2))
+)`;
+
+const insertUser = (id: number, name: string) =>
+  `INSERT INTO users (id, username, email, password) VALUES (${id}, '${name}', '${name.toLowerCase()}@test.com', 'hash')`;
+
+const insertCurrentMatch = (id: number, names: [string, string, string, string], sets: [number, number]) =>
+  `INSERT INTO matches (id, team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+   VALUES (${id}, '${names.join("', '")}', ${sets[0]}, ${sets[1]}, 1)`;
+
+const openClients: Client[] = [];
+
+/** Write `statements` into a new SQLite file and return its libSQL URL. */
+async function seedFile(statements: string[]): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'padel-db-test-'));
+  const url = `file:${join(dir, 'test.db')}`;
+  const raw = createClient({ url });
+  for (const sql of statements) await raw.execute(sql);
+  raw.close();
+  return url;
+}
+
+/** Load a fresh copy of lib/db pointed at `url` and run its initialisation. */
+async function initDb(url: string): Promise<Client> {
+  vi.resetModules();
+  process.env.TURSO_DATABASE_URL = url;
+  const { getDb } = await import('../../lib/db');
+  const db = await getDb();
+  openClients.push(db);
+  return db;
+}
+
+async function columns(db: Client, table: string): Promise<string[]> {
+  const info = await db.execute(`PRAGMA table_info(${table})`);
+  return info.rows.map((r) => String(r.name));
+}
+
+async function count(db: Client, table: string): Promise<number> {
+  const res = await db.execute(`SELECT COUNT(*) AS n FROM ${table}`);
+  return Number(res.rows[0].n);
+}
+
+afterEach(() => {
+  while (openClients.length) openClients.pop()!.close();
+  vi.doUnmock('../../lib/stats');
+});
+
+describe('getDb on an empty database', () => {
+  it('creates the current schema and indexes', async () => {
+    const db = await initDb(await seedFile([]));
+
+    expect(await columns(db, 'users')).toContain('is_guest');
+    expect(await columns(db, 'matches')).toContain('team1_player1');
+    expect(await columns(db, 'match_players')).toContain('position');
+
+    const idx = await db.execute(
+      `SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%' ORDER BY name`
+    );
+    expect(idx.rows.map((r) => String(r.name))).toEqual([
+      'idx_match_players_match',
+      'idx_match_players_user',
+      'idx_users_username_nocase',
+    ]);
+  });
+
+  it('returns the same client and initialises once per module instance', async () => {
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = await seedFile([]);
+    const { getDb } = await import('../../lib/db');
+    const [a, b] = await Promise.all([getDb(), getDb()]);
+    openClients.push(a);
+    expect(a).toBe(b);
+    expect(await getDb()).toBe(a);
+  });
+
+  it('is idempotent when an already-current database is opened again', async () => {
+    const url = await seedFile([]);
+    const first = await initDb(url);
+    await first.execute(insertUser(1, 'Alex'));
+    await first.execute(insertCurrentMatch(1, ['Alex', 'Bob', 'Cara', 'Dana'], [2, 0]));
+
+    // Second open backfills the unlinked match (three guests, four links).
+    const second = await initDb(url);
+    expect(await count(second, 'users')).toBe(4);
+    expect(await count(second, 'match_players')).toBe(4);
+
+    // Third open finds nothing to migrate or backfill.
+    const third = await initDb(url);
+    expect(await count(third, 'users')).toBe(4);
+    expect(await count(third, 'matches')).toBe(1);
+    expect(await count(third, 'match_players')).toBe(4);
+  });
+});
+
+describe('migrating old schemas', () => {
+  it('adds is_guest to a users table that lacks it, keeping rows', async () => {
+    const url = await seedFile([LEGACY_USERS, insertUser(1, 'Alex'), insertUser(2, 'Bob')]);
+    const db = await initDb(url);
+
+    expect(await columns(db, 'users')).toContain('is_guest');
+    const { rows } = await db.execute(`SELECT id, username, is_guest FROM users ORDER BY id`);
+    expect(rows.map((r) => [Number(r.id), String(r.username), Number(r.is_guest)])).toEqual([
+      [1, 'Alex', 0],
+      [2, 'Bob', 0],
+    ]);
+  });
+
+  it('drops a legacy matches table without team1_player1 and recreates it', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      insertUser(1, 'Alex'),
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+    ]);
+    const db = await initDb(url);
+
+    const cols = await columns(db, 'matches');
+    expect(cols).toContain('team1_player1');
+    expect(cols).not.toContain('team1_score');
+    // Legacy matches cannot be converted, so they and their links are discarded.
+    expect(await count(db, 'matches')).toBe(0);
+    expect(await count(db, 'match_players')).toBe(0);
+    // Users survive.
+    expect(await count(db, 'users')).toBe(1);
+  });
+
+  // Bug #26: when match_players does not exist yet, `DELETE FROM match_players`
+  // throws, the catch swallows it and the legacy matches table is never dropped.
+  it.fails('drops a legacy matches table even when match_players does not exist', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+    ]);
+    const db = await initDb(url);
+    expect(await columns(db, 'matches')).toContain('team1_player1');
+  });
+
+  it('rebuilds match_players without position, keeping one row per match and team', async () => {
+    const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
+    const url = await seedFile([
+      CURRENT_USERS,
+      ...names.map((n, i) => insertUser(i + 1, n)),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, names, [2, 1]),
+      insertCurrentMatch(2, names, [0, 2]),
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (id, match_id, user_id, team) VALUES (1, 1, 1, 1), (2, 1, 3, 2), (3, 2, 2, 1), (4, 2, 4, 2)`,
+    ]);
+    const db = await initDb(url);
+
+    expect(await columns(db, 'match_players')).toContain('position');
+    const { rows } = await db.execute(
+      `SELECT id, match_id, user_id, team, position FROM match_players ORDER BY id`
+    );
+    expect(rows.map((r) => [r.id, r.match_id, r.user_id, r.team, r.position].map(Number))).toEqual([
+      [1, 1, 1, 1, 1],
+      [2, 1, 3, 2, 1],
+      [3, 2, 2, 1, 1],
+      [4, 2, 4, 2, 1],
+    ]);
+
+    // The new UNIQUE(match_id, team, position) constraint is in force.
+    await expect(
+      db.execute(`INSERT INTO match_players (match_id, user_id, team, position) VALUES (1, 2, 1, 1)`)
+    ).rejects.toThrow();
+    const tables = await db.execute(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name='match_players_new'`
+    );
+    expect(tables.rows).toHaveLength(0);
+  });
+
+  // Bug #25: every legacy row is copied with position 1, so INSERT OR IGNORE drops
+  // the second player of each team under UNIQUE(match_id, team, position).
+  it.fails('keeps all four players per match when adding position', async () => {
+    const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
+    const url = await seedFile([
+      CURRENT_USERS,
+      ...names.map((n, i) => insertUser(i + 1, n)),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, names, [2, 1]),
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1), (1, 2, 1), (1, 3, 2), (1, 4, 2)`,
+    ]);
+    const db = await initDb(url);
+    expect(await count(db, 'match_players')).toBe(4);
+  });
+});
+
+describe('startup backfill', () => {
+  it('links unlinked free-text matches to users when the database opens', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      insertUser(1, 'Alex'),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, ['alex', 'Bob', 'Cara', 'Dana'], [2, 1]),
+      insertCurrentMatch(2, ['Bob', 'Bob', 'Cara', 'Eve'], [1, 2]),
+    ]);
+    const db = await initDb(url);
+
+    const { rows } = await db.execute(`
+      SELECT mp.match_id, u.username, mp.team, mp.position
+      FROM match_players mp JOIN users u ON u.id = mp.user_id
+      ORDER BY mp.match_id, mp.team, mp.position
+    `);
+    expect(rows.map((r) => [Number(r.match_id), String(r.username), Number(r.team), Number(r.position)])).toEqual([
+      [1, 'Alex', 1, 1],
+      [1, 'Bob', 1, 2],
+      [1, 'Cara', 2, 1],
+      [1, 'Dana', 2, 2],
+      // Duplicate name in one match is linked once.
+      [2, 'Bob', 1, 1],
+      [2, 'Cara', 2, 1],
+      [2, 'Eve', 2, 2],
+    ]);
+
+    // Existing registered user is reused; new names become guests.
+    const users = await db.execute(`SELECT username, is_guest FROM users ORDER BY id`);
+    expect(users.rows.map((r) => [String(r.username), Number(r.is_guest)])).toEqual([
+      ['Alex', 0],
+      ['Bob', 1],
+      ['Cara', 1],
+      ['Dana', 1],
+      ['Eve', 1],
+    ]);
+  });
+
+  it('logs and continues when the backfill fails', async () => {
+    const url = await seedFile([]);
+    vi.resetModules();
+    vi.doMock('../../lib/stats', () => ({
+      backfillMatchPlayers: vi.fn().mockRejectedValue(new Error('boom')),
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.TURSO_DATABASE_URL = url;
+    const { getDb } = await import('../../lib/db');
+
+    const db = await getDb();
+    openClients.push(db);
+    expect(errorSpy).toHaveBeenCalledWith('match_players backfill failed:', expect.any(Error));
+    expect(await columns(db, 'match_players')).toContain('position');
+    errorSpy.mockRestore();
+  });
+});

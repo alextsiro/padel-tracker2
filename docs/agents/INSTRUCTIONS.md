@@ -50,7 +50,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 
 | Path | Contents |
 |---|---|
-| `app/` | Pages (`login`, `register`, `dashboard`, `matches/new`, `scoreboard`) |
+| `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`) |
 | `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard` |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |

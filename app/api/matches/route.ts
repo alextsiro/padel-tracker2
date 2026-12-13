@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { withAuth } from '@/lib/middleware';
 import {
-  listRecentMatches,
+  listMatchesPage,
   MatchInputError,
+  parsePagination,
   recordMatch,
   validateMatchInput,
 } from '@/lib/matches';
@@ -41,9 +42,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  return withAuth(req, async () => {
+  return withAuth(req, async (req) => {
+    const params = req.nextUrl.searchParams;
+    const parsed = parsePagination(params.get('page'), params.get('pageSize'));
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
     const db = await getDb();
-    const matches = await listRecentMatches(db);
-    return NextResponse.json({ matches });
+    const result = await listMatchesPage(db, parsed.pagination);
+    return NextResponse.json(result);
   });
 }

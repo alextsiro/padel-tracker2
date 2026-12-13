@@ -44,6 +44,7 @@ export default function Navbar() {
               {user ? (
                 <>
                   <Link href="/dashboard" className={linkClass('/dashboard')}>Dashboard</Link>
+                  <Link href="/matches" className={linkClass('/matches')}>Matches</Link>
                   <Link href="/matches/new" className={linkClass('/matches/new')}>+ Match</Link>
                   <Link href="/scoreboard" className={linkClass('/scoreboard')}>Scoreboard</Link>
                   <div className="flex items-center gap-3 ml-2 pl-3 border-l border-gray-700">

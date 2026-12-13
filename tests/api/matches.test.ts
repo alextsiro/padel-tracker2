@@ -50,8 +50,8 @@ function post(body: unknown, auth: string | null = token): NextRequest {
   });
 }
 
-function get(auth: string | null = token): NextRequest {
-  return new NextRequest('http://test/api/matches', {
+function get(auth: string | null = token, query = ''): NextRequest {
+  return new NextRequest(`http://test/api/matches${query}`, {
     headers: auth ? { authorization: `Bearer ${auth}` } : {},
   });
 }
@@ -189,7 +189,7 @@ describe('GET /api/matches', () => {
   it('returns an empty list when there are no matches', async () => {
     const res = await GET(get());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ matches: [] });
+    expect(await res.json()).toEqual({ matches: [], total: 0, page: 1, pageSize: 50 });
   });
 
   it('returns recorded matches with all columns and recorded_by', async () => {
@@ -211,5 +211,75 @@ describe('GET /api/matches', () => {
         recorded_by: 'Alex',
       },
     ]);
+  });
+
+  describe('pagination', () => {
+    async function seed(n: number): Promise<void> {
+      await db.batch(
+        Array.from({ length: n }, (_, i) => ({
+          sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, created_at)
+                VALUES ('Alex', 'Bob', 'Cara', 'Dana', ?, 0, ?, ?)`,
+          // Two timestamps only, so ordering relies on the id tie-break.
+          args: [i % 7, ids.Alex, i % 2 ? '2026-05-01 10:00:00' : '2026-05-02 10:00:00'],
+        })),
+        'write'
+      );
+    }
+
+    it('pages through every match exactly once, newest first', async () => {
+      await seed(12);
+      const seen: number[] = [];
+      for (let page = 1; page <= 3; page++) {
+        const res = await GET(get(token, `?page=${page}&pageSize=5`));
+        expect(res.status).toBe(200);
+        const json = await res.json();
+        expect(json).toMatchObject({ total: 12, page, pageSize: 5 });
+        expect(json.matches).toHaveLength(page < 3 ? 5 : 2);
+        seen.push(...json.matches.map((m: { id: number }) => m.id));
+      }
+      expect(new Set(seen).size).toBe(12);
+      const { rows } = await db.execute('SELECT id FROM matches ORDER BY created_at DESC, id DESC');
+      expect(seen).toEqual(rows.map((r) => Number(r.id)));
+    });
+
+    it('defaults to the 50 newest matches without query parameters', async () => {
+      await seed(52);
+      const json = await (await GET(get())).json();
+      expect(json).toMatchObject({ total: 52, page: 1, pageSize: 50 });
+      expect(json.matches).toHaveLength(50);
+    });
+
+    it('caps pageSize above 50', async () => {
+      await seed(52);
+      const res = await GET(get(token, '?pageSize=51'));
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.pageSize).toBe(50);
+      expect(json.matches).toHaveLength(50);
+    });
+
+    it('returns an empty list with the total for a page past the end', async () => {
+      await seed(3);
+      const res = await GET(get(token, '?page=2&pageSize=3'));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ matches: [], total: 3, page: 2, pageSize: 3 });
+    });
+
+    it.each(['0', '-1', 'abc', '1.5', ''])('returns 400 for page=%j', async (page) => {
+      const res = await GET(get(token, `?page=${encodeURIComponent(page)}`));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'page must be a whole number of at least 1' });
+    });
+
+    it.each(['0', '-3', 'ten'])('returns 400 for pageSize=%j', async (pageSize) => {
+      const res = await GET(get(token, `?pageSize=${pageSize}`));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'pageSize must be a whole number of at least 1' });
+    });
+
+    it('checks the session before validating the query', async () => {
+      const res = await GET(get(null, '?page=0'));
+      expect(res.status).toBe(401);
+    });
   });
 });

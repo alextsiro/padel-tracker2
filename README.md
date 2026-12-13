@@ -81,7 +81,7 @@ A client whose connection drops (the watch's Bluetooth link to the phone does of
 - Keys belong to the user who sent them: the same key from another user records a separate match. A key is free again once its match is deleted.
 - Requests without a key behave exactly as before. The key is never returned in match lists.
 
-Cross-origin browser clients should use `client_id`: the CORS preflight does not allow the `Idempotency-Key` header.
+Cross-origin browser clients on an allowed origin can use either: the CORS preflight allows the `Idempotency-Key` header along with `Content-Type` and `Authorization`.
 
 `proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 

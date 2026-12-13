@@ -41,7 +41,7 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | `/matches` | Signed in | Match history, newest first, 20 per page with previous and next links; redirects to `/login` otherwise |
 | `/matches/new` | Signed in | Record a match: pick or type four players and the sets won by each team |
 | `/scoreboard` | Public | Leaderboard and latest matches; player names link to their profile |
-| `/players/[id]` | Signed in | One player's record, recent matches and results with each partner; redirects to `/login` otherwise. Legacy players without an account (negative ids) have no profile |
+| `/players/[id]` | Signed in | One player's record, recent matches and results with each partner; redirects to `/login` otherwise. Legacy players without an account (negative ids) have no profile and appear as partners without a link |
 | `/app` | Public | Flutter web client (static bundle in `public/app/`) |
 
 ## API
@@ -63,7 +63,7 @@ Routes marked "auth" need a session: either the `auth_token` cookie set by login
 | `PATCH /api/matches/[id]` | Auth | Replace the players and sets of a match; only its creator (`created_by`) may. Same body as `POST /api/matches`. Returns `{ message, matchId, players }`. `400` for a malformed id or invalid body, `403` for another user, `404` for an unknown id |
 | `DELETE /api/matches/[id]` | Auth | Delete a match and its player links; only its creator may. Returns `{ message, matchId }`. `400` for a malformed id, `403` for another user, `404` for an unknown id |
 | `GET /api/leaderboard` | Auth | The computed leaderboard |
-| `GET /api/players/[id]` | Auth | One player's profile: `player` (`id`, `username`, `is_guest`), `stats` (their leaderboard entry, all zeros without matches), the 10 most `recent_matches`, `partners` with the record and win rate with each, and `most_frequent_partner`. `400` for a malformed id, `404` for an unknown id or a legacy player's negative synthetic id |
+| `GET /api/players/[id]` | Auth | One player's profile: `player` (`id`, `username`, `is_guest`), `stats` (their leaderboard entry, all zeros without matches), the 10 most `recent_matches`, `partners` with the record and win rate with each, and `most_frequent_partner`. Matches and partners cover the same matches as `stats`, including legacy matches that are counted by name because they could not be linked; a partner there who has no account carries the legacy player's negative synthetic id from the leaderboard. `400` for a malformed id, `404` for an unknown id or a legacy player's negative synthetic id |
 
 `proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
 

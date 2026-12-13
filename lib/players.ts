@@ -76,12 +76,33 @@ export async function findUserById(
 }
 
 /**
+ * Characters that render as nothing: Unicode default-ignorable code points
+ * (zero width space U+200B, ZWNJ/ZWJ U+200C/U+200D, word joiner U+2060, BOM
+ * U+FEFF, soft hyphen, variation selectors, Hangul fillers, ...) and all
+ * format characters (general category Cf). JavaScript's \s matches none of
+ * them, so normalizeUsername() keeps them.
+ */
+const INVISIBLE_CHARS = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+
+/**
+ * The visible part of a normalised name: invisible characters removed, then
+ * whitespace trimmed and collapsed again. Only used to measure a name; the
+ * stored name and its key keep the characters (#91).
+ */
+export function visibleName(name: string): string {
+  return normalizeUsername(name.replace(INVISIBLE_CHARS, ''));
+}
+
+/**
  * The length rule for every name a user can have, player or account: 2 to 40
- * characters after normalizeUsername(). Returns a user-facing error that
- * starts with `label`, or null when the normalised name is valid.
+ * characters after normalizeUsername(). The minimum counts only visible
+ * characters, so a name made only of invisible characters (or with fewer than
+ * 2 visible ones) is rejected instead of being stripped (#91); the maximum
+ * counts the whole normalised name. Returns a user-facing error that starts
+ * with `label`, or null when the normalised name is valid.
  */
 export function nameLengthError(name: string, label: string): string | null {
-  if (name.length < 2) return `${label} must be at least 2 characters`;
+  if (visibleName(name).length < 2) return `${label} must be at least 2 characters`;
   if (name.length > 40) return `${label} must be at most 40 characters`;
   return null;
 }

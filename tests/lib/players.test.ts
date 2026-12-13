@@ -13,6 +13,7 @@ import {
   nameLengthError,
   normalizeUsername,
   searchUsers,
+  visibleName,
 } from '../../lib/players';
 
 let db: Client;
@@ -47,6 +48,31 @@ describe('name helpers', () => {
     expect(nameLengthError('x'.repeat(41), 'Username')).toBe('Username must be at most 40 characters');
   });
 
+  it('ignores invisible characters when checking the minimum length (#91)', () => {
+    for (const name of [
+      '\u200B\u200B',
+      '\u200C\u200D\u2060\uFEFF',
+      '\u00AD\u180E\u200E\u202E\u2066',
+      '\u200B \u200B',
+      'A\u200B',
+      '\u3164\uFE0F',
+    ]) {
+      expect(nameLengthError(normalizeUsername(name), 'Username')).toBe(
+        'Username must be at least 2 characters'
+      );
+    }
+    expect(nameLengthError('A\u200BB', 'Player name')).toBeNull();
+    expect(nameLengthError('Zoë', 'Player name')).toBeNull();
+    expect(nameLengthError('ZOË Lee', 'Player name')).toBeNull();
+    expect(nameLengthError('Zoe\u0308', 'Player name')).toBeNull();
+  });
+
+  it('measures the visible name without changing the stored name or key', () => {
+    expect(visibleName('\u200B Ann \u2060 Lee\uFEFF')).toBe('Ann Lee');
+    expect(normalizeUsername('Ann\u200B')).toBe('Ann\u200B');
+    expect(legacyNameKey('Ann\u200B')).toBe('ann\u200B');
+  });
+
   it('builds a guest email slug, with a fallback for symbol-only names', () => {
     expect(guestEmailFor('Ann Lee!')).toBe('guest+ann-lee@players.local');
     expect(guestEmailFor('!!!')).toBe('guest+player@players.local');
@@ -54,6 +80,20 @@ describe('name helpers', () => {
 });
 
 describe('findOrCreatePlayer', () => {
+  it('rejects a name made only of invisible characters and creates no user (#91)', async () => {
+    await expect(findOrCreatePlayer(db, '\u200B\u200B')).rejects.toThrow(
+      'Player name must be at least 2 characters'
+    );
+    await expect(lookupPlayer(db, { username: '\u200C\u200D' })).rejects.toThrow(
+      'Player name must be at least 2 characters'
+    );
+    const { rows } = await db.execute({
+      sql: `SELECT COUNT(*) AS n FROM users WHERE username_key IN (?, ?)`,
+      args: ['\u200B\u200B', '\u200C\u200D'],
+    });
+    expect(Number(rows[0].n)).toBe(0);
+  });
+
   it('reuses a registered user case-insensitively', async () => {
     const again = await findOrCreatePlayer(db, 'alex');
     expect(again).toMatchObject({ id: alexId, created: false, username: 'Alex' });

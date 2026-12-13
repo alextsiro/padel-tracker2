@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyToken } from './auth';
+import { verifyToken, type JWTPayload } from './auth';
 
 export async function withAuth(
   req: NextRequest,
-  handler: (req: NextRequest, user: { userId: number; username: string; email: string }) => Promise<NextResponse>
+  handler: (req: NextRequest, user: JWTPayload) => Promise<NextResponse>
 ) {
   const bearer = req.headers.get('authorization');
   const token =

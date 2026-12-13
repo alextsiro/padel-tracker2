@@ -314,6 +314,26 @@ describe('POST /api/auth/register', () => {
     expect(await userRow(email)).toBeUndefined();
   });
 
+  it.each([
+    ['\u200B\u200B', 'zwsp'],
+    ['\u200C\u200D\u2060', 'joiners'],
+    [' \u200B A \u200B ', 'one-visible'],
+  ])('rejects a username without 2 visible characters (%j) (#91)', async (username, tag) => {
+    const email = `invisible-${tag}@test.com`;
+    const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Username must be at least 2 characters' });
+    expect(await userRow(email)).toBeUndefined();
+  });
+
+  it('accepts a non-ASCII username such as Zoë (ZOË Lee is covered above)', async () => {
+    const res = await register(
+      post('/api/auth/register', { username: 'Zoë', email: 'zoe.diaeresis@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    expect((await userRow('zoe.diaeresis@test.com')).username).toBe('Zoë');
+  });
+
   it('accepts usernames of exactly 2 and 40 characters', async () => {
     for (const username of ['Bo', 'y'.repeat(40)]) {
       const email = `len${username.length}@test.com`;

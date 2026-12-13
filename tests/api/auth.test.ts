@@ -142,6 +142,22 @@ describe('POST /api/auth/register', () => {
     }
   );
 
+  it.each([
+    [{ username: 'u1', email: 'num@test.com', password: 123 }, 'password'],
+    [{ username: 'u1', email: 'len@test.com', password: { length: 10 } }, 'password'],
+    [{ username: 'u1', email: { x: 1 }, password: 'secret1' }, 'email'],
+    [{ username: 42, email: 'name@test.com', password: 'secret1' }, 'username'],
+    [{ username: 'u1', email: 'null@test.com', password: null }, 'password'],
+  ])('returns 400 for a field that is not a string (%j)', async (input, field) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await register(post('/api/auth/register', input));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: `${field} must be a string` });
+    expect(errorSpy).not.toHaveBeenCalled();
+    const { rows } = await db.execute({ sql: 'SELECT id FROM users WHERE username = ?', args: ['u1'] });
+    expect(rows).toHaveLength(0);
+  });
+
   it('returns 500 without creating an account when the production secret is missing', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('JWT_SECRET', undefined);
@@ -330,10 +346,24 @@ describe('POST /api/auth/login', () => {
     }
   );
 
+  it.each([
+    [{ email: { x: 1 }, password: 'password1' }, 'email'],
+    [{ email: 'lena@test.com', password: 123 }, 'password'],
+    [{ email: 'lena@test.com', password: { length: 10 } }, 'password'],
+    [{ email: 42, password: 'password1' }, 'email'],
+  ])('returns 400 for a field that is not a string (%j)', async (input, field) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await login(post('/api/auth/login', input));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: `${field} must be a string` });
+    expect(res.cookies.get('auth_token')).toBeUndefined();
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
   it('still returns 500 for an unexpected server error', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // An object is not a valid SQL argument, so the database call throws.
-    const res = await login(post('/api/auth/login', { email: { nested: true }, password: 'secret1' }));
+    vi.spyOn(bcrypt, 'compare').mockRejectedValue(new Error('boom') as never);
+    const res = await login(post('/api/auth/login', { email: 'lena@test.com', password: 'password1' }));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: 'Internal server error' });
     expect(errorSpy).toHaveBeenCalled();

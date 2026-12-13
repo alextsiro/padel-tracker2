@@ -24,6 +24,6 @@ Role: <backend | frontend | testing | infra | docs>
 Out of scope: what not to touch
 
 ## Reference
-- [Guidelines](https://github.com/alextsiro/padel-tracker2/blob/main/docs/agents/GUIDELINES.md)
-- [Instructions](https://github.com/alextsiro/padel-tracker2/blob/main/docs/agents/INSTRUCTIONS.md)
-- [Testing](https://github.com/alextsiro/padel-tracker2/blob/main/docs/agents/TESTING.md)
+- [Guidelines](https://github.com/alextsiro/padel-tracker2/blob/HEAD/docs/agents/GUIDELINES.md)
+- [Instructions](https://github.com/alextsiro/padel-tracker2/blob/HEAD/docs/agents/INSTRUCTIONS.md)
+- [Testing](https://github.com/alextsiro/padel-tracker2/blob/HEAD/docs/agents/TESTING.md)

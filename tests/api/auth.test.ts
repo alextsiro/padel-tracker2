@@ -72,21 +72,35 @@ describe('POST /api/auth/register', () => {
     expect(await bcrypt.compare('secret1', String(row.password))).toBe(true);
   });
 
-  it('rejects a duplicate username (case-insensitive) with 409', async () => {
-    const res = await register(
-      post('/api/auth/register', { username: 'maria', email: 'other@test.com', password: 'secret1' })
-    );
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'Username or email already taken' });
-    expect(await userRow('other@test.com')).toBeUndefined();
-  });
+  describe('with an existing account', () => {
+    beforeAll(async () => {
+      await db.execute({
+        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
+        args: ['Taken', 'taken@test.com', await bcrypt.hash('secret1', 4)],
+      });
+    });
 
-  it('rejects a duplicate email (case-insensitive) with 409', async () => {
-    const res = await register(
-      post('/api/auth/register', { username: 'Maria2', email: 'MARIA@test.com', password: 'secret1' })
-    );
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+    it('rejects a duplicate username (case-insensitive) with 409', async () => {
+      const res = await register(
+        post('/api/auth/register', { username: 'taken', email: 'fresh@test.com', password: 'secret1' })
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+      expect(await userRow('fresh@test.com')).toBeUndefined();
+    });
+
+    it('rejects a duplicate email (case-insensitive) with 409', async () => {
+      const res = await register(
+        post('/api/auth/register', { username: 'Fresh', email: 'TAKEN@test.com', password: 'secret1' })
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Username or email already taken' });
+      const { rows } = await db.execute({
+        sql: 'SELECT id FROM users WHERE LOWER(username) = ?',
+        args: ['fresh'],
+      });
+      expect(rows).toHaveLength(0);
+    });
   });
 
   it.each([
@@ -154,9 +168,10 @@ describe('POST /api/auth/register', () => {
 describe('POST /api/auth/login', () => {
   beforeAll(async () => {
     vi.stubEnv('JWT_SECRET', TEST_SECRET);
-    await register(
+    const res = await register(
       post('/api/auth/register', { username: 'Lena', email: 'lena@test.com', password: 'password1' })
     );
+    expect(res.status).toBe(201);
     await db.execute({
       sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
       args: ['GuestOnly', 'guest+guestonly@players.local', await bcrypt.hash('whatever', 4)],

@@ -555,6 +555,14 @@ printf '%s' "$HDRS" | grep -qi "^access-control-allow-origin: $ALLOWED_ORIGIN\$"
   || fail "no Access-Control-Allow-Origin for $ALLOWED_ORIGIN (ALLOWED_ORIGINS=$ALLOWED_ORIGINS); headers: $HDRS"
 ok
 
+STEP='CORS preflight allows the Idempotency-Key header'
+HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type, idempotency-key' "$BASE/api/matches" | tr -d '\r')"
+printf '%s' "$HDRS" | grep -i '^access-control-allow-headers:' | grep -qi 'idempotency-key' \
+  || fail "Access-Control-Allow-Headers does not list Idempotency-Key for $ALLOWED_ORIGIN; headers: $HDRS"
+ok
+
 STEP='CORS preflight ignores other origins'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H 'Origin: http://evil.example' \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

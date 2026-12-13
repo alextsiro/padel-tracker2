@@ -70,6 +70,16 @@ describe('isOriginAllowed', () => {
   });
 });
 
+describe('CORS_ALLOW_HEADERS', () => {
+  it('lists Content-Type, Authorization and Idempotency-Key', () => {
+    expect(CORS_ALLOW_HEADERS.split(',').map((h) => h.trim())).toEqual([
+      'Content-Type',
+      'Authorization',
+      'Idempotency-Key',
+    ]);
+  });
+});
+
 describe('corsHeaders', () => {
   const ctx = { allowedOrigins: ['https://app.example'] };
 

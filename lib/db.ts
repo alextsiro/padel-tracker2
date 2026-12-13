@@ -31,17 +31,17 @@ function ensureInit(): Promise<void> {
   if (!_initPromise) {
     const client = getClient();
     _initPromise = (async () => {
-      // Migrate: drop legacy matches table if it has the old schema
-      try {
-        if (await tableExists(client, 'matches')) {
-          const hasNew = await columnExists(client, 'matches', 'team1_player1');
-          if (!hasNew) {
-            await client.execute(`DELETE FROM match_players`);
-            await client.execute(`DROP TABLE matches`);
-          }
-        }
-      } catch {
-        // table doesn't exist yet — fine
+      // Migrate: drop legacy matches table if it has the old schema. Legacy
+      // matches cannot be converted, so any match_players links go with them.
+      // Errors propagate: a failed drop must not leave the old schema in place.
+      if (
+        (await tableExists(client, 'matches')) &&
+        !(await columnExists(client, 'matches', 'team1_player1'))
+      ) {
+        const statements = (await tableExists(client, 'match_players'))
+          ? [`DELETE FROM match_players`, `DROP TABLE matches`]
+          : [`DROP TABLE matches`];
+        await client.batch(statements, 'write');
       }
 
       await client.batch(

@@ -176,16 +176,43 @@ describe('migrating old schemas', () => {
     expect(await count(db, 'users')).toBe(1);
   });
 
-  // Bug #26: when match_players does not exist yet, `DELETE FROM match_players`
-  // throws, the catch swallows it and the legacy matches table is never dropped.
-  it.fails('drops a legacy matches table even when match_players does not exist', async () => {
+  // Bug #26: `DELETE FROM match_players` used to throw here and a catch-all
+  // swallowed it, so the legacy matches table was never dropped.
+  it('drops a legacy matches table even when match_players does not exist', async () => {
     const url = await seedFile([
       CURRENT_USERS,
       LEGACY_MATCHES,
       `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
     ]);
     const db = await initDb(url);
-    expect(await columns(db, 'matches')).toContain('team1_player1');
+    const cols = await columns(db, 'matches');
+    expect(cols).toContain('team1_player1');
+    expect(cols).not.toContain('team1_score');
+    expect(await count(db, 'matches')).toBe(0);
+    expect(await columns(db, 'match_players')).toContain('position');
+  });
+
+  it('surfaces an unexpected error from the legacy matches migration', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      `CREATE TRIGGER block_delete BEFORE DELETE ON match_players
+       BEGIN SELECT RAISE(ABORT, 'delete blocked'); END`,
+    ]);
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = url;
+    const { getDb } = await import('../../lib/db');
+    await expect(getDb()).rejects.toThrow('delete blocked');
+
+    // The clear and the drop run in one batch, so nothing was half-applied.
+    const raw = createClient({ url });
+    openClients.push(raw);
+    expect(await columns(raw, 'matches')).toContain('team1_score');
+    expect(await count(raw, 'matches')).toBe(1);
+    expect(await count(raw, 'match_players')).toBe(1);
   });
 
   it('rebuilds match_players without position, keeping one row per match and team', async () => {

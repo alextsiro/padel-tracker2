@@ -66,6 +66,14 @@ describe('middleware CORS', () => {
     expect(middleware(request('GET', ALLOWED)).headers.get('access-control-allow-origin')).toBeNull();
   });
 
+  it('rejects a downgraded scheme on the same host', () => {
+    delete process.env.ALLOWED_ORIGINS;
+    const req = new NextRequest('https://padel.example/api/matches', {
+      headers: { host: 'padel.example', origin: 'http://padel.example' },
+    });
+    expect(middleware(req).headers.get('access-control-allow-origin')).toBeNull();
+  });
+
   it('answers an allowed preflight with 204 and CORS headers', async () => {
     const res = middleware(request('OPTIONS', ALLOWED));
     expect(res.status).toBe(204);

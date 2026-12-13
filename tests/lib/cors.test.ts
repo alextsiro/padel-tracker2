@@ -32,7 +32,7 @@ describe('parseAllowedOrigins', () => {
 
   it('splits, trims, normalises, de-duplicates and drops invalid entries', () => {
     expect(
-      parseAllowedOrigins('https://a.example, http://localhost:5000/ ,bogus,https://A.example'),
+      parseAllowedOrigins('https://a.example, http://localhost:5000/ ,bogus,example.com,https://A.example'),
     ).toEqual(['https://a.example', 'http://localhost:5000']);
   });
 });
@@ -60,21 +60,13 @@ describe('isOriginAllowed', () => {
     ).toBe(true);
   });
 
-  it('allows an origin matching the Host header (app behind a proxy)', () => {
-    expect(
-      isOriginAllowed('https://padel.example', {
-        allowedOrigins: [],
-        selfOrigin: 'http://127.0.0.1:3000',
-        host: 'Padel.example',
-      }),
-    ).toBe(true);
-    expect(
-      isOriginAllowed('https://other.example', {
-        allowedOrigins: [],
-        selfOrigin: 'http://127.0.0.1:3000',
-        host: 'padel.example',
-      }),
-    ).toBe(false);
+  it('matches the own origin exactly, including scheme and port', () => {
+    const self = { allowedOrigins: [], selfOrigin: 'https://padel.example' };
+    expect(isOriginAllowed('https://padel.example', self)).toBe(true);
+    expect(isOriginAllowed('http://padel.example', self)).toBe(false);
+    expect(isOriginAllowed('ws://padel.example', self)).toBe(false);
+    expect(isOriginAllowed('https://padel.example:8443', self)).toBe(false);
+    expect(isOriginAllowed('https://other.example', self)).toBe(false);
   });
 });
 
@@ -88,6 +80,12 @@ describe('corsHeaders', () => {
       'Access-Control-Allow-Methods': CORS_ALLOW_METHODS,
       'Access-Control-Allow-Headers': CORS_ALLOW_HEADERS,
     });
+  });
+
+  it('echoes the normalised origin, not the raw header', () => {
+    expect(corsHeaders('HTTPS://App.Example', ctx)['Access-Control-Allow-Origin']).toBe(
+      'https://app.example',
+    );
   });
 
   it('returns only Vary for a disallowed or missing origin', () => {

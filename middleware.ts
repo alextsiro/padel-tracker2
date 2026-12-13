@@ -8,7 +8,6 @@ export function middleware(req: NextRequest) {
   const ctx: CorsContext = {
     allowedOrigins: parseAllowedOrigins(process.env.ALLOWED_ORIGINS),
     selfOrigin: req.nextUrl.origin,
-    host: req.headers.get('host'),
   };
   const headers = corsHeaders(origin, ctx);
 

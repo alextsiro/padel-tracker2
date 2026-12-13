@@ -23,7 +23,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `TURSO_DATABASE_URL` | libSQL URL, `file:` path or Turso URL | `file:./data/padel.db` |
 | `TURSO_AUTH_TOKEN` | Turso token, only for a remote database | none |
 | `JWT_SECRET` | Signs session tokens | insecure built-in fallback |
-| `ALLOWED_ORIGINS` | Comma-separated origins allowed to call `/api/*` cross-origin (for example a Flutter client on another host). The app's own origin always works. | none (same-origin only) |
+| `ALLOWED_ORIGINS` | Comma-separated origins allowed to call `/api/*` cross-origin (for example a Flutter client on another host). Each entry needs a scheme, e.g. `https://example.com`; entries without one are ignored. The app's own origin always works. | none (same-origin only) |
 
 ## Commands
 

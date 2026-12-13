@@ -33,13 +33,13 @@ export interface CorsContext {
   allowedOrigins: string[];
   /** The origin the request was served on (e.g. req.nextUrl.origin). */
   selfOrigin?: string;
-  /** The Host header of the request, used when the app runs behind a proxy. */
-  host?: string | null;
 }
 
 /**
  * Returns true when `origin` may make cross-origin calls to the API:
- * it is listed in ALLOWED_ORIGINS or it is the app's own origin.
+ * it is listed in ALLOWED_ORIGINS or exactly matches the app's own origin
+ * (scheme, host and port). Host-only matching is deliberately not used: it
+ * would let http:// or ws:// on the same host through for an https:// app.
  */
 export function isOriginAllowed(origin: string | null | undefined, ctx: CorsContext): boolean {
   if (!origin) return false;
@@ -47,7 +47,6 @@ export function isOriginAllowed(origin: string | null | undefined, ctx: CorsCont
   if (!normalized) return false;
   if (ctx.allowedOrigins.includes(normalized)) return true;
   if (ctx.selfOrigin && normalizeOrigin(ctx.selfOrigin) === normalized) return true;
-  if (ctx.host && new URL(normalized).host === ctx.host.trim().toLowerCase()) return true;
   return false;
 }
 
@@ -58,8 +57,9 @@ export function isOriginAllowed(origin: string | null | undefined, ctx: CorsCont
  */
 export function corsHeaders(origin: string | null | undefined, ctx: CorsContext): Record<string, string> {
   const headers: Record<string, string> = { Vary: 'Origin' };
-  if (origin && isOriginAllowed(origin, ctx)) {
-    headers['Access-Control-Allow-Origin'] = origin;
+  const normalized = origin ? normalizeOrigin(origin) : null;
+  if (normalized && isOriginAllowed(normalized, ctx)) {
+    headers['Access-Control-Allow-Origin'] = normalized;
     headers['Access-Control-Allow-Methods'] = CORS_ALLOW_METHODS;
     headers['Access-Control-Allow-Headers'] = CORS_ALLOW_HEADERS;
   }

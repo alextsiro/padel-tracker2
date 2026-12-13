@@ -35,7 +35,16 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `npm run test:coverage` | Tests with the 70% coverage gate |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
+| `npm run db:migrate` | Apply pending schema migrations to the configured database (`TURSO_DATABASE_URL`) and list the applied versions. The app also applies them on its first database call, so this is only needed to migrate ahead of a deploy |
 | `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first). Starts `next start` on port 3456 (`E2E_PORT`) with a throwaway database (`E2E_DB_PATH`) and a random `JWT_SECRET` unless one is set; the server log goes to `$RUNNER_TEMP`, `$TMPDIR` or `/tmp` (`E2E_LOG_DIR`) |
+
+## Database migrations
+
+The schema is managed by numbered migrations in `lib/migrations/`. The applied versions are recorded in the `schema_migrations` table. The app applies pending migrations on its first database call (`getDb()` in `lib/db.ts`); `npm run db:migrate` runs the same code. There is no other way to change the schema.
+
+- Migration 1 (`001_initial_schema.ts`) is the schema as it was before versioned migrations. It also upgrades databases created by older code. A database that already has that schema gets version 1 recorded without running it.
+- To change the schema, add the next numbered file (for example `002_add_match_location.ts`) exporting a `Migration` with the next `version`, and append it to the list in `lib/migrations/index.ts`. Migrations are imported statically because the Next.js build bundles server code; the folder is never read at runtime.
+- Never edit, renumber or remove a migration that has been merged. A version is recorded only after its `up` succeeds, so write `up` so that it can run again after failing part way through.
 
 ## Repository layout
 
@@ -44,7 +53,8 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches/new`, `scoreboard`) |
 | `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard` |
 | `components/` | Shared React components |
-| `lib/db.ts` | Database client, schema creation and inline migrations |
+| `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
+| `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation and legacy match backfill |

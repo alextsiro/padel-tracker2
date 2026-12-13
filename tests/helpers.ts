@@ -24,3 +24,42 @@ export async function insertMatch(
   });
   return Number(res.lastInsertRowid);
 }
+
+/**
+ * The schema in sqlite_master, normalised so that equal schemas compare
+ * equal however they were reached: quotes, IF NOT EXISTS and whitespace are
+ * dropped, and a table's column and constraint list is sorted, because
+ * ALTER TABLE ADD COLUMN appends where CREATE TABLE might not.
+ */
+export async function schemaSnapshot(db: Client): Promise<string[]> {
+  const res = await db.execute(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`);
+  return res.rows.map((r) => {
+    let sql = r.sql === null ? '' : String(r.sql);
+    sql = sql
+      .replace(/["`]/g, '')
+      .replace(/IF NOT EXISTS /gi, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\s*([(),])\s*/g, '$1')
+      .trim();
+    if (r.type === 'table' && sql.includes('(')) {
+      const head = sql.slice(0, sql.indexOf('('));
+      const body = sql.slice(sql.indexOf('(') + 1, sql.lastIndexOf(')'));
+      const parts: string[] = [];
+      let depth = 0;
+      let current = '';
+      for (const ch of body) {
+        if (ch === ',' && depth === 0) {
+          parts.push(current);
+          current = '';
+          continue;
+        }
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        current += ch;
+      }
+      parts.push(current);
+      sql = `${head}(${parts.sort().join(',')})`;
+    }
+    return `${r.type} ${r.name} on ${r.tbl_name}: ${sql}`;
+  });
+}

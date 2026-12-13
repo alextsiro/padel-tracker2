@@ -3,6 +3,7 @@ import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createClient, type Client } from '@libsql/client';
+import { schemaSnapshot } from '../helpers';
 
 // lib/db.ts caches its client and init promise in module state, so every
 // scenario writes its own database file and loads a fresh copy of the module.
@@ -50,6 +51,24 @@ const LEGACY_MATCH_PLAYERS = `CREATE TABLE match_players (
   user_id INTEGER NOT NULL,
   team INTEGER NOT NULL CHECK(team IN (1, 2))
 )`;
+
+const CURRENT_MATCH_PLAYERS = `CREATE TABLE match_players (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  team INTEGER NOT NULL CHECK(team IN (1, 2)),
+  position INTEGER NOT NULL DEFAULT 1 CHECK(position IN (1, 2)),
+  FOREIGN KEY (match_id) REFERENCES matches(id),
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  UNIQUE(match_id, user_id),
+  UNIQUE(match_id, team, position)
+)`;
+
+const CURRENT_INDEXES = [
+  `CREATE INDEX idx_users_username_nocase ON users(username COLLATE NOCASE)`,
+  `CREATE INDEX idx_match_players_user ON match_players(user_id)`,
+  `CREATE INDEX idx_match_players_match ON match_players(match_id)`,
+];
 
 const insertUser = (id: number, name: string) =>
   `INSERT INTO users (id, username, email, password) VALUES (${id}, '${name}', '${name.toLowerCase()}@test.com', 'hash')`;
@@ -498,5 +517,151 @@ describe('startup backfill', () => {
     expect(errorSpy).toHaveBeenCalledWith('match_players backfill failed:', expect.any(Error));
     expect(await columns(db, 'match_players')).toContain('position');
     errorSpy.mockRestore();
+  });
+});
+
+// Issue #11: every starting point ends at the same schema, recorded in
+// schema_migrations, and running the migrations again changes nothing.
+describe('versioned migrations', () => {
+  const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
+  const scenarios: [string, string[]][] = [
+    ['users without is_guest', [LEGACY_USERS, insertUser(1, 'Alex')]],
+    [
+      'legacy matches with match_players',
+      [
+        CURRENT_USERS,
+        insertUser(1, 'Alex'),
+        LEGACY_MATCHES,
+        `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+        LEGACY_MATCH_PLAYERS,
+        `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      ],
+    ],
+    [
+      'legacy matches without match_players',
+      [CURRENT_USERS, LEGACY_MATCHES, `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`],
+    ],
+    [
+      'match_players without position',
+      [
+        CURRENT_USERS,
+        ...names.map((n, i) => insertUser(i + 1, n)),
+        CURRENT_MATCHES,
+        insertCurrentMatch(1, names, [2, 1]),
+        LEGACY_MATCH_PLAYERS,
+        `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1), (1, 2, 1), (1, 3, 2), (1, 4, 2)`,
+      ],
+    ],
+    [
+      'every legacy step at once',
+      [
+        LEGACY_USERS,
+        insertUser(1, 'Alex'),
+        LEGACY_MATCHES,
+        `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+        LEGACY_MATCH_PLAYERS,
+        `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      ],
+    ],
+    ['current schema from before versioning', [CURRENT_USERS, CURRENT_MATCHES, CURRENT_MATCH_PLAYERS, ...CURRENT_INDEXES]],
+    ['current tables missing their indexes', [CURRENT_USERS, CURRENT_MATCHES, CURRENT_MATCH_PLAYERS]],
+  ];
+
+  async function recorded(db: Client): Promise<[number, string][]> {
+    const res = await db.execute(`SELECT version, name FROM schema_migrations ORDER BY version`);
+    return res.rows.map((r) => [Number(r.version), String(r.name)]);
+  }
+
+  it.each(scenarios)('brings a database with %s to the fresh schema', async (_label, statements) => {
+    const fresh = await initDb(await seedFile([]));
+    const expected = await schemaSnapshot(fresh);
+    expect(expected.some((line) => line.startsWith('table schema_migrations'))).toBe(true);
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const db = await initDb(await seedFile(statements));
+    warnSpy.mockRestore();
+    expect(await schemaSnapshot(db)).toEqual(expected);
+    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+  });
+
+  it.each([['an empty database', []] as [string, string[]], ...scenarios])(
+    'changes nothing when run twice on %s',
+    async (_label, statements) => {
+      const url = await seedFile(statements);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const db = await initDb(url);
+      warnSpy.mockRestore();
+      const schema = await schemaSnapshot(db);
+      const versions = await db.execute(`SELECT * FROM schema_migrations ORDER BY version`);
+      const users = await db.execute(`SELECT * FROM users ORDER BY id`);
+      const links = await db.execute(`SELECT * FROM match_players ORDER BY id`);
+
+      const { migrations, runMigrations } = await import('../../lib/migrations');
+      expect(await runMigrations(db, migrations)).toEqual([]);
+      // And again through a fresh start of the app.
+      const again = await initDb(url);
+
+      expect(await schemaSnapshot(again)).toEqual(schema);
+      expect((await again.execute(`SELECT * FROM schema_migrations ORDER BY version`)).rows).toEqual(versions.rows);
+      expect((await again.execute(`SELECT * FROM users ORDER BY id`)).rows).toEqual(users.rows);
+      expect((await again.execute(`SELECT * FROM match_players ORDER BY id`)).rows).toEqual(links.rows);
+    }
+  );
+
+  it('records version 1 for a database already at the current schema without running it', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      CURRENT_MATCHES,
+      CURRENT_MATCH_PLAYERS,
+      ...CURRENT_INDEXES,
+      insertUser(1, 'Alex'),
+    ]);
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = url;
+    const { initialSchema } = await import('../../lib/migrations/001_initial_schema');
+    const upSpy = vi.spyOn(initialSchema, 'up');
+    const { getDb } = await import('../../lib/db');
+    const db = await getDb();
+    openClients.push(db);
+
+    expect(upSpy).not.toHaveBeenCalled();
+    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+    expect(await count(db, 'users')).toBe(1);
+  });
+
+  it('runs version 1 when a legacy database is not yet at the current schema', async () => {
+    const url = await seedFile([LEGACY_USERS]);
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = url;
+    const { initialSchema } = await import('../../lib/migrations/001_initial_schema');
+    const upSpy = vi.spyOn(initialSchema, 'up');
+    const { getDb } = await import('../../lib/db');
+    openClients.push(await getDb());
+    expect(upSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record version 1 when it fails, so the retry runs it', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      `CREATE TRIGGER block_delete BEFORE DELETE ON match_players
+       BEGIN SELECT RAISE(ABORT, 'delete blocked'); END`,
+    ]);
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = url;
+    const { getDb } = await import('../../lib/db');
+    await expect(getDb()).rejects.toThrow('delete blocked');
+
+    const raw = createClient({ url });
+    openClients.push(raw);
+    expect(await count(raw, 'schema_migrations')).toBe(0);
+    await raw.execute(`DROP TRIGGER block_delete`);
+
+    const db = await getDb();
+    openClients.push(db);
+    expect(await recorded(db)).toEqual([[1, 'initial schema']]);
+    expect(await columns(db, 'matches')).toContain('team1_player1');
   });
 });

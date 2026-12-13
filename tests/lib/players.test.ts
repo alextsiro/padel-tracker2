@@ -109,6 +109,17 @@ describe('name helpers', () => {
     expect(graphemeCount('Zoe\u0308')).toBe(3);
   });
 
+  it('caps the name at 400 UTF-16 code units whatever it counts as (#108)', () => {
+    const tooLong = 'Username must be at most 40 characters';
+    expect(nameLengthError(`A${'\u200B'.repeat(10000)}B`, 'Username')).toBe(tooLong);
+    expect(nameLengthError(`A${'\u0301'.repeat(10000)}B`, 'Username')).toBe(tooLong);
+    expect(nameLengthError(`\u{1F600}${'\u200D'.repeat(1000)}\u{1F600}`, 'Username')).toBe(tooLong);
+    expect(nameLengthError(`A${'\u0301'.repeat(397)}B`, 'Username')).toBeNull(); // 399 units
+    expect(nameLengthError(`A${'\u0301'.repeat(398)}B`, 'Username')).toBeNull(); // 400 units
+    expect(nameLengthError(`A${'\u0301'.repeat(399)}B`, 'Username')).toBe(tooLong); // 401 units
+    expect(nameLengthError(`A${'\u200B'.repeat(399)}B`, 'Username')).toBe(tooLong);
+  });
+
   it('measures the visible name without changing the stored name or key', () => {
     expect(visibleName('\u200B Ann \u2060 Lee\uFEFF')).toBe('Ann Lee');
     expect(normalizeUsername('Ann\u200B')).toBe('Ann\u200B');

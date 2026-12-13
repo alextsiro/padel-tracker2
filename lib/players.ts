@@ -96,6 +96,15 @@ const INVISIBLE_CHARS =
  */
 const BLANK_OR_INVISIBLE_CHARS = new RegExp(`${INVISIBLE_CHARS.source}|\\u2800`, 'gu');
 
+/**
+ * A ceiling on the stored name in UTF-16 code units. The limits count
+ * visible graphemes, and a grapheme can carry any number of combining marks
+ * or invisible characters, so without it a name had no real length cap.
+ * 400 leaves room for 40 of the longest common graphemes (emoji ZWJ
+ * sequences of up to about 10 code units).
+ */
+const MAX_NAME_CODE_UNITS = 400;
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 function graphemeList(text: string): string[] {
@@ -135,14 +144,15 @@ export function visibleName(name: string): string {
  * accents is one character) of the visible name (#108). The minimum also
  * ignores blank-looking characters such as U+2800, so a name made only of
  * invisible or blank characters (or with fewer than 2 visible ones) is
- * rejected instead of being stripped (#91). Returns a user-facing error that
+ * rejected instead of being stripped (#91). A name longer than 400 UTF-16
+ * code units is also too long, whatever it counts as. Returns a user-facing error that
  * starts with `label`, or null when the normalised name is valid.
  */
 export function nameLengthError(name: string, label: string): string | null {
   if (visibleGraphemeCount(name, BLANK_OR_INVISIBLE_CHARS) < 2) {
     return `${label} must be at least 2 characters`;
   }
-  if (visibleGraphemeCount(name, INVISIBLE_CHARS) > 40) {
+  if (name.length > MAX_NAME_CODE_UNITS || visibleGraphemeCount(name, INVISIBLE_CHARS) > 40) {
     return `${label} must be at most 40 characters`;
   }
   return null;

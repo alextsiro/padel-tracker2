@@ -350,6 +350,13 @@ describe('POST /api/auth/register', () => {
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'Username must be at most 40 characters' });
+    for (const [username, tag] of [[`A${'\u200B'.repeat(10000)}B`, 'zwsp-pad'], [`A${'\u0301'.repeat(10000)}B`, 'mark-pad']]) {
+      const email = `grapheme-${tag}@test.com`;
+      const padded = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+      expect(padded.status).toBe(400);
+      expect(await padded.json()).toEqual({ error: 'Username must be at most 40 characters' });
+      expect(await userRow(email)).toBeUndefined();
+    }
   });
 
   it('accepts usernames of exactly 2 and 40 characters', async () => {

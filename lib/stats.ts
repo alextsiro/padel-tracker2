@@ -1,5 +1,5 @@
 import type { Client } from '@libsql/client';
-import { findOrCreatePlayer } from './players';
+import { findOrCreatePlayer, legacyNameKey, normalizeUsername, type PlayerRef } from './players';
 
 export type LeaderboardEntry = {
   user_id: number;
@@ -85,8 +85,11 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     WHERE NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.id)
   `);
 
-  // Legacy rows are keyed by the lowercased name itself, so two different
-  // names can never share a row (a character-code sum merged anagrams, #44).
+  // Legacy rows are keyed by legacyNameKey(name): the trimmed, whitespace-
+  // collapsed name, lowercased with JavaScript toLowerCase() (Unicode case
+  // folding). backfillMatchPlayers() links names by the same key, so the
+  // totals are the same before and after a backfill (#72). Two different
+  // names never share a row (a character-code sum merged anagrams, #44).
   const legacy = new Map<string, Acc>();
 
   for (const m of orphanMatches) {
@@ -96,7 +99,7 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
       { name: String(m.team2_player1), team: 2 },
       { name: String(m.team2_player2), team: 2 },
     ];
-    // A match counts at most once per distinct lowercased name (#61). When a
+    // A match counts at most once per distinct name key (#61). When a
     // name fills more than one slot, the first slot in the order above wins:
     // team 1 before team 2, so a name on both teams counts for team 1. This is
     // the rule backfillMatchPlayers applies (it walks the slots in the same
@@ -104,14 +107,15 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     // the same before and after a backfill.
     const counted = new Set<string>();
     for (const slot of slots) {
-      const key = slot.name.toLowerCase();
+      const key = legacyNameKey(slot.name);
       if (counted.has(key)) continue;
       counted.add(key);
       let s = legacy.get(key);
       if (!s) {
         s = {
           user_id: 0, // assigned below, once all legacy names are known
-          player_name: slot.name,
+          // First spelling seen, trimmed the way the backfill stores it.
+          player_name: normalizeUsername(slot.name),
           wins: 0,
           losses: 0,
           draws: 0,
@@ -130,7 +134,7 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     }
   }
 
-  // Synthetic ids: the n-th distinct lowercased legacy name, in code-unit
+  // Synthetic ids: the n-th distinct legacy name key, in code-unit
   // order (locale-independent), gets -n. Ids are negative, distinct per name,
   // and identical on every call over the same data. An id can shift when the
   // set of legacy names changes (a name is added, removed or backfilled), so
@@ -168,13 +172,31 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     );
 }
 
-/** Link existing free-text match rows to users via match_players. */
+/**
+ * Link existing free-text match rows to users via match_players.
+ *
+ * Names are matched to users by legacyNameKey() (trim, collapse whitespace,
+ * JavaScript toLowerCase()), the key the legacy fallback in
+ * computeLeaderboard() groups by, so every spelling with one key links to one
+ * user and the totals do not change (#72). The match is done in JavaScript
+ * because SQLite LOWER() only folds ASCII. When several users share a key,
+ * the oldest (lowest id) wins; a key with no user gets a guest from
+ * findOrCreatePlayer(), named after its first spelling.
+ */
 export async function backfillMatchPlayers(db: Client): Promise<number> {
   const { rows: matches } = await db.execute(`
     SELECT id, team1_player1, team1_player2, team2_player1, team2_player2
     FROM matches m
     WHERE NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.id)
   `);
+  if (matches.length === 0) return 0;
+
+  const byKey = new Map<string, PlayerRef>();
+  const { rows: users } = await db.execute(`SELECT id, username FROM users ORDER BY id`);
+  for (const u of users) {
+    const key = legacyNameKey(String(u.username));
+    if (!byKey.has(key)) byKey.set(key, { id: Number(u.id), username: String(u.username) });
+  }
 
   let linked = 0;
   for (const m of matches) {
@@ -187,7 +209,12 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
 
     const seen = new Set<number>();
     for (const slot of slots) {
-      const player = await findOrCreatePlayer(db, slot.name);
+      const key = legacyNameKey(slot.name);
+      let player = byKey.get(key);
+      if (!player) {
+        player = await findOrCreatePlayer(db, slot.name);
+        byKey.set(key, player);
+      }
       if (seen.has(player.id)) {
         // Duplicate name in same match — keep text display but skip second link
         continue;

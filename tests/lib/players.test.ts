@@ -8,6 +8,7 @@ import {
   guestEmailFor,
   guestIdExpression,
   insertGuestStatement,
+  legacyNameKey,
   lookupPlayer,
   normalizeUsername,
   searchUsers,
@@ -28,6 +29,13 @@ beforeAll(async () => {
 describe('name helpers', () => {
   it('normalises whitespace', () => {
     expect(normalizeUsername('  Ann   Lee ')).toBe('Ann Lee');
+  });
+
+  it('builds one legacy name key for whitespace and Unicode case variants', () => {
+    expect(legacyNameKey('Ivy ')).toBe(legacyNameKey('Ivy'));
+    expect(legacyNameKey('  ANN   lee')).toBe('ann lee');
+    expect(legacyNameKey('Émile')).toBe(legacyNameKey('émile'));
+    expect(legacyNameKey('Émile')).not.toBe(legacyNameKey('Emile'));
   });
 
   it('builds a guest email slug, with a fallback for symbol-only names', () => {

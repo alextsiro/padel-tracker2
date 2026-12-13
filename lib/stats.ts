@@ -85,6 +85,10 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     WHERE NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.id)
   `);
 
+  // Legacy rows are keyed by the lowercased name itself, so two different
+  // names can never share a row (a character-code sum merged anagrams, #44).
+  const legacy = new Map<string, Acc>();
+
   for (const m of orphanMatches) {
     const slots: { name: string; team: number }[] = [
       { name: String(m.team1_player1), team: 1 },
@@ -93,14 +97,11 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
       { name: String(m.team2_player2), team: 2 },
     ];
     for (const slot of slots) {
-      // Key by lowercase name for legacy text-only aggregation
-      const key = `name:${slot.name.toLowerCase()}`;
-      const syntheticId = -Math.abs(
-        Array.from(key).reduce((a, c) => a + c.charCodeAt(0), 0)
-      );
-      if (!stats[syntheticId]) {
-        stats[syntheticId] = {
-          user_id: syntheticId,
+      const key = slot.name.toLowerCase();
+      let s = legacy.get(key);
+      if (!s) {
+        s = {
+          user_id: 0, // assigned below, once all legacy names are known
           player_name: slot.name,
           wins: 0,
           losses: 0,
@@ -108,8 +109,8 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
           setsFor: 0,
           setsAgainst: 0,
         };
+        legacy.set(key, s);
       }
-      const s = stats[syntheticId];
       const forSets = slot.team === 1 ? Number(m.team1_sets) : Number(m.team2_sets);
       const againstSets = slot.team === 1 ? Number(m.team2_sets) : Number(m.team1_sets);
       s.setsFor += forSets;
@@ -119,6 +120,18 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
       else s.draws++;
     }
   }
+
+  // Synthetic ids: the n-th distinct lowercased legacy name, in code-unit
+  // order (locale-independent), gets -n. Ids are negative, distinct per name,
+  // and identical on every call over the same data. An id can shift when the
+  // set of legacy names changes (a name is added, removed or backfilled), so
+  // clients must not store synthetic ids as lasting player references.
+  // Map keys are unique, so the comparator never needs to return 0.
+  const legacyRows = [...legacy.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+  legacyRows.forEach(([, s], index) => {
+    s.user_id = -(index + 1);
+    stats[s.user_id] = s;
+  });
 
   return Object.values(stats)
     .map((s) => {

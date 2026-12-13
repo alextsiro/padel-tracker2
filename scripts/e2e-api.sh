@@ -244,6 +244,17 @@ expect_status 201
 DANA_ID="$(json_get "j['id']")"
 ok
 
+STEP='names made only of invisible characters are rejected with 400 (#91)'
+request POST /api/users '{"username":"\u200b\u200b"}'
+expect_status 400
+expect_body '"Player name must be at least 2 characters"'
+request POST /api/auth/register '{"username":"\u200b\u2060\ufeff","email":"invisible@e2e.test","password":"password123"}'
+expect_status 400
+expect_body '"Username must be at least 2 characters"'
+request POST /api/users '{"username":"Zo\u00eb"}'
+expect_status 201
+ok
+
 STEP='record match with linked players'
 request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"username\":\"Dana\"},\"team1_sets\":2,\"team2_sets\":1}"
 expect_status 201

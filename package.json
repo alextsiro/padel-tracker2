@@ -9,7 +9,10 @@
         "lint": "eslint",
         "test:players": "tsx scripts/test-player-flow.mts",
         "test:e2e": "bash scripts/e2e-api.sh",
-        "flutter:build": "bash scripts/build-flutter-web.sh"
+        "flutter:build": "bash scripts/build-flutter-web.sh",
+        "test": "vitest run",
+        "test:coverage": "vitest run --coverage",
+        "typecheck": "tsc --noEmit"
     },
     "dependencies": {
         "@libsql/client": "^0.17.4",
@@ -23,13 +26,15 @@
         "@tailwindcss/postcss": "^4",
         "@types/bcryptjs": "^2.4.6",
         "@types/better-sqlite3": "^7.6.13",
-        "@types/node": "^20",
+        "@types/node": "^22.20.8",
         "@types/react": "^19",
         "@types/react-dom": "^19",
+        "@vitest/coverage-v8": "^5.1.2",
         "eslint": "^9",
         "eslint-config-next": "16.2.10",
         "tailwindcss": "^4",
         "tsx": "^4.23.1",
-        "typescript": "^5"
+        "typescript": "^5",
+        "vitest": "^5.1.2"
     }
 }

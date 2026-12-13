@@ -1,0 +1,72 @@
+# Instructions
+
+How to set up, run and work on Padel Tracker.
+
+## Setup
+
+Requires Node.js 22.
+
+```bash
+npm ci
+```
+
+```bash
+npm run dev
+```
+
+The app runs at http://localhost:3000. With no configuration it stores data in `data/padel.db`, created on first request.
+
+Environment variables (put them in `.env.local`, which is not committed):
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `TURSO_DATABASE_URL` | libSQL URL, `file:` path or Turso URL | `file:./data/padel.db` |
+| `TURSO_AUTH_TOKEN` | Turso token, only for a remote database | none |
+| `JWT_SECRET` | Signs session tokens | insecure built-in fallback |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` / `npm run start` | Production build and server |
+| `npm test` | Unit and integration tests |
+| `npm run test:coverage` | Tests with the 70% coverage gate |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript check |
+| `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first) |
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `app/` | Pages (`login`, `register`, `dashboard`, `matches/new`, `scoreboard`) |
+| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `leaderboard` |
+| `components/` | Shared React components |
+| `lib/db.ts` | Database client, schema creation and inline migrations |
+| `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
+| `lib/players.ts` | Player lookup, guest creation, search |
+| `lib/stats.ts` | Leaderboard computation and legacy match backfill |
+| `middleware.ts` | CORS headers for `/api/*` |
+| `tests/` | Vitest tests, mirroring the source layout |
+| `scripts/` | Older ad-hoc test and build scripts |
+| `public/app/` | Prebuilt Flutter web client served at `/app` |
+| `docs/agents/` | These reference files |
+
+## Picking up an issue
+
+1. Take an issue from the **Ready** column that carries your `agent:` label and has no open dependency.
+2. Assign yourself and move it to **In progress**.
+3. Read the whole issue plus [GUIDELINES.md](GUIDELINES.md) and [TESTING.md](TESTING.md).
+4. Create the branch, do the work, and stay inside the issue's scope. The "Out of scope" line is binding.
+
+## Reporting progress and blockers
+
+- Comment on the issue when you start, when the pull request is open, and when anything changes the plan.
+- If you are blocked, add the `status:blocked` label and comment with what blocks you and what would unblock it.
+- If the issue is unclear, add `status:needs-info`, ask one specific question in a comment, and stop work on the unclear part.
+- If you find a problem outside your issue, open a new issue with the template; do not fix it in your branch.
+
+## Handing off
+
+Open a pull request with `Closes #<n>`, what changed, how it was tested and anything left open. Move the issue to **In review**. If you stop before finishing, push your branch and comment on the issue with the branch name, what is done and what remains.

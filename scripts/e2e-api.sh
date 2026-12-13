@@ -312,6 +312,79 @@ case "$PAGE_STATUS" in
 esac
 ok
 
+STEP='PATCH /api/matches/[id] lets the creator edit a match and the leaderboard follows'
+request GET '/api/matches?page=1&pageSize=1'
+expect_status 200
+EDIT_ID="$(json_get "j['matches'][0]['id']")"
+request PATCH "/api/matches/$EDIT_ID" "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$CARA_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":0,\"team2_sets\":2}"
+expect_status 200
+expect_body '"Match updated"'
+request GET /api/leaderboard
+expect_status 200
+ALEX_STATS="$(json_get "[(x['matches_played'], x['wins']) for x in j['leaderboard'] if x['user_id'] == $ALEX_ID]")"
+[ "$ALEX_STATS" = '[(2, 1)]' ] || fail "expected [(2, 1)] for Alex after the edit, got $ALEX_STATS; body: $BODY"
+ok
+
+STEP='PATCH /api/matches/[id] rejects invalid input, an invalid id and an unknown id'
+request PATCH "/api/matches/$EDIT_ID" "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$ALEX_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":0,\"team2_sets\":2}"
+expect_status 400
+expect_body 'different'
+request PATCH "/api/matches/$EDIT_ID" '{"team1_player1":"A"}'
+expect_status 400
+request PATCH /api/matches/abc '{}'
+expect_status 400
+expect_body '"Invalid match id"'
+request PATCH /api/matches/999999 "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$CARA_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":0,\"team2_sets\":2}"
+expect_status 404
+expect_body '"Match not found"'
+ok
+
+STEP='PATCH and DELETE /api/matches/[id] return 401 without a session'
+NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X DELETE "$BASE/api/matches/$EDIT_ID")"
+[ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for DELETE without a session, got $NOAUTH"
+NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X PATCH -H 'Content-Type: application/json' -d '{}' "$BASE/api/matches/$EDIT_ID")"
+[ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for PATCH without a session, got $NOAUTH"
+ok
+
+STEP='PATCH and DELETE /api/matches/[id] return 403 for another user'
+# A second user, authenticated with the bearer token from the login response.
+curl -s -o /dev/null -H 'Content-Type: application/json' --max-time 15 \
+  -d '{"username":"Eve","email":"eve@e2e.test","password":"password123"}' "$BASE/api/auth/register"
+EVE_TOKEN="$(curl -s -H 'Content-Type: application/json' --max-time 15 \
+  -d '{"email":"eve@e2e.test","password":"password123"}' "$BASE/api/auth/login" \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")" || fail 'could not log in as Eve'
+OTHER="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $EVE_TOKEN" --max-time 15 \
+  -X DELETE "$BASE/api/matches/$EDIT_ID")"
+[ "$OTHER" = '403' ] || fail "expected HTTP 403 for DELETE by another user, got $OTHER"
+OTHER="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $EVE_TOKEN" --max-time 15 \
+  -X PATCH -H 'Content-Type: application/json' \
+  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$CARA_ID},\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":5,\"team2_sets\":0}" \
+  "$BASE/api/matches/$EDIT_ID")"
+[ "$OTHER" = '403' ] || fail "expected HTTP 403 for PATCH by another user, got $OTHER"
+ok
+
+STEP='DELETE /api/matches/[id] lets the creator delete a match and the leaderboard follows'
+request DELETE "/api/matches/$EDIT_ID"
+expect_status 200
+expect_body '"Match deleted"'
+request DELETE "/api/matches/$EDIT_ID"
+expect_status 404
+request GET /api/leaderboard
+expect_status 200
+ALEX_STATS="$(json_get "[(x['matches_played'], x['wins']) for x in j['leaderboard'] if x['user_id'] == $ALEX_ID]")"
+[ "$ALEX_STATS" = '[(1, 1)]' ] || fail "expected [(1, 1)] for Alex after the delete, got $ALEX_STATS; body: $BODY"
+request GET /api/matches
+expect_status 200
+[ "$(json_get "j['total']")" = '1' ] || fail "expected 1 match left; body: $BODY"
+ok
+
+STEP='match history page shows edit and delete controls to the creator'
+request GET /matches
+expect_status 200
+expect_body '>Edit</button>'
+expect_body '>Delete</button>'
+ok
+
 STEP='ALEX resolves to the same user id'
 request POST /api/users '{"username":"ALEX"}'
 expect_status 200

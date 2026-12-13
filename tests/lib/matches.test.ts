@@ -1,8 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
+import { computeLeaderboard } from '../../lib/stats';
 import {
+  checkMatchOwner,
+  deleteMatch,
+  getMatchPlayerIds,
   listMatchesPage,
+  parseMatchId,
+  updateMatch,
   MAX_PAGE_SIZE,
   MatchInputError,
   parsePagination,
@@ -451,5 +457,289 @@ describe('listMatchesPage', () => {
     const clamped = await listMatchesPage(db, { page: 0, pageSize: 0 });
     expect(clamped).toMatchObject({ page: 1, pageSize: 1 });
     expect(clamped.matches).toHaveLength(1);
+  });
+});
+
+async function links(matchId: number): Promise<[number, number, number][]> {
+  const { rows } = await db.execute({
+    sql: 'SELECT user_id, team, position FROM match_players WHERE match_id = ? ORDER BY team, position',
+    args: [matchId],
+  });
+  return rows.map((r) => [Number(r.user_id), Number(r.team), Number(r.position)]);
+}
+
+async function wins(userId: number): Promise<[number, number] | undefined> {
+  const entry = (await computeLeaderboard(db)).find((e) => e.user_id === userId);
+  return entry ? [entry.matches_played, entry.wins] : undefined;
+}
+
+describe('parseMatchId', () => {
+  it('accepts whole numbers of at least 1', () => {
+    expect(parseMatchId('1')).toBe(1);
+    expect(parseMatchId('42')).toBe(42);
+  });
+
+  it.each(['', 'abc', '0', '-3', '1.5', '01', ' 1', '1e3', '99999999999999999999'])(
+    'rejects %j',
+    (raw) => {
+      expect(parseMatchId(raw)).toBeNull();
+    }
+  );
+});
+
+describe('checkMatchOwner', () => {
+  it('tells the owner, another user and an unknown id apart', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    expect(await checkMatchOwner(db, matchId, ids.Alex)).toBe('ok');
+    expect(await checkMatchOwner(db, matchId, ids.Bob)).toBe('forbidden');
+    expect(await checkMatchOwner(db, matchId + 1000, ids.Alex)).toBe('not_found');
+  });
+});
+
+describe('updateMatch', () => {
+  it('replaces the sets, the player names and the links, and the leaderboard follows', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    expect(await wins(ids.Alex)).toEqual([1, 1]);
+
+    const result = await updateMatch(
+      db,
+      matchId,
+      input({
+        team1_player1: { userId: ids.Dana },
+        team2_player2: { userId: ids.Alex },
+        team1Sets: 0,
+        team2Sets: 3,
+      }),
+      ids.Alex
+    );
+
+    expect(result).toEqual({
+      status: 'ok',
+      matchId,
+      players: [
+        { id: ids.Dana, username: 'Dana' },
+        { id: ids.Bob, username: 'Bob' },
+        { id: ids.Cara, username: 'Cara' },
+        { id: ids.Alex, username: 'Alex' },
+      ],
+    });
+    const { rows } = await db.execute({ sql: 'SELECT * FROM matches WHERE id = ?', args: [matchId] });
+    expect(rows[0]).toMatchObject({
+      team1_player1: 'Dana',
+      team1_player2: 'Bob',
+      team2_player1: 'Cara',
+      team2_player2: 'Alex',
+      team1_sets: 0,
+      team2_sets: 3,
+      created_by: ids.Alex,
+    });
+    expect(await links(matchId)).toEqual([
+      [ids.Dana, 1, 1],
+      [ids.Bob, 1, 2],
+      [ids.Cara, 2, 1],
+      [ids.Alex, 2, 2],
+    ]);
+    expect(await count('match_players')).toBe(4);
+    // Alex moved to the winning team 2.
+    expect(await wins(ids.Alex)).toEqual([1, 1]);
+    expect(await wins(ids.Bob)).toEqual([1, 0]);
+  });
+
+  it('creates a guest for a new name inside the edit', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    const result = await updateMatch(db, matchId, input({ team2_player2: 'Edit Guest' }), ids.Alex);
+    expect(result.status).toBe('ok');
+    const { rows } = await db.execute(`SELECT id, is_guest FROM users WHERE username = 'Edit Guest'`);
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].is_guest)).toBe(1);
+    expect((await links(matchId))[3][0]).toBe(Number(rows[0].id));
+  });
+
+  it('refuses another user with forbidden and leaves the match unchanged', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    const result = await updateMatch(db, matchId, input({ team1Sets: 0, team2Sets: 5 }), ids.Bob);
+    expect(result).toEqual({ status: 'forbidden' });
+    const { rows } = await db.execute({ sql: 'SELECT team1_sets, team2_sets FROM matches WHERE id = ?', args: [matchId] });
+    expect([rows[0].team1_sets, rows[0].team2_sets]).toEqual([2, 1]);
+  });
+
+  it('returns not_found for an unknown match without creating guests', async () => {
+    const users = await count('users');
+    const result = await updateMatch(db, 999999, input({ team2_player2: 'Ghost Guest' }), ids.Alex);
+    expect(result).toEqual({ status: 'not_found' });
+    expect(await count('users')).toBe(users);
+  });
+
+  it('throws MatchInputError for the same player twice and keeps the old links', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    const err = await updateMatch(db, matchId, input({ team2_player2: { userId: ids.Alex } }), ids.Alex).catch(
+      (e) => e
+    );
+    expect(err).toBeInstanceOf(MatchInputError);
+    expect(await links(matchId)).toHaveLength(4);
+    expect((await links(matchId))[3][0]).toBe(ids.Dana);
+  });
+
+  it('adds links to a legacy match that had none', async () => {
+    const res = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('Alex', 'Bob', 'Cara', 'Dana', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const matchId = Number(res.lastInsertRowid);
+    const result = await updateMatch(db, matchId, input(), ids.Alex);
+    expect(result.status).toBe('ok');
+    expect(await links(matchId)).toHaveLength(4);
+  });
+
+  describe('when a write in the batch fails', () => {
+    afterEach(async () => {
+      await db.execute('DROP TRIGGER IF EXISTS fail_edit_link');
+    });
+
+    it('rolls back the match row, the old links and new guests', async () => {
+      const { matchId } = await recordMatch(db, input(), ids.Alex);
+      await db.execute(`
+        CREATE TRIGGER fail_edit_link BEFORE INSERT ON match_players
+        WHEN NEW.team = 2 AND NEW.position = 2
+        BEGIN SELECT RAISE(ABORT, 'link failed'); END
+      `);
+      const users = await count('users');
+      const err = await updateMatch(
+        db,
+        matchId,
+        input({ team1_player2: 'Rollback Guest', team1Sets: 0, team2Sets: 4 }),
+        ids.Alex
+      ).catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(MatchInputError);
+      expect(await count('users')).toBe(users);
+      const { rows } = await db.execute({ sql: 'SELECT team1_player2, team1_sets FROM matches WHERE id = ?', args: [matchId] });
+      expect([rows[0].team1_player2, rows[0].team1_sets]).toEqual(['Bob', 2]);
+      expect((await links(matchId)).map((l) => l[0])).toEqual([ids.Alex, ids.Bob, ids.Cara, ids.Dana]);
+    });
+
+    it('reports not_found when the match is deleted between the check and the write', async () => {
+      const { matchId } = await recordMatch(db, input(), ids.Alex);
+      // Another request deletes the match after the owner check, just
+      // before the write batch runs.
+      const racing = {
+        execute: (stmt: Parameters<Client['execute']>[0]) => db.execute(stmt),
+        batch: async (stmts: Parameters<Client['batch']>[0], mode: Parameters<Client['batch']>[1]) => {
+          await db.batch(['DELETE FROM match_players', 'DELETE FROM matches'], 'write');
+          return db.batch(stmts, mode);
+        },
+      } as unknown as Client;
+      const users = await count('users');
+      const result = await updateMatch(racing, matchId, input({ team1_player2: 'Race Guest' }), ids.Alex);
+      expect(result).toEqual({ status: 'not_found' });
+      expect(await count('users')).toBe(users);
+    });
+  });
+});
+
+describe('deleteMatch', () => {
+  it('deletes the match and its links, and the leaderboard follows', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    const other = await recordMatch(db, input({ team1Sets: 0, team2Sets: 2 }), ids.Alex);
+    expect(await wins(ids.Alex)).toEqual([2, 1]);
+
+    expect(await deleteMatch(db, matchId, ids.Alex)).toEqual({ status: 'ok', matchId });
+
+    expect(await count('matches')).toBe(1);
+    expect(await links(matchId)).toEqual([]);
+    expect(await links(other.matchId)).toHaveLength(4);
+    expect(await wins(ids.Alex)).toEqual([1, 0]);
+  });
+
+  it('refuses another user with forbidden and deletes nothing', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    expect(await deleteMatch(db, matchId, ids.Cara)).toEqual({ status: 'forbidden' });
+    expect(await count('matches')).toBe(1);
+    expect(await count('match_players')).toBe(4);
+  });
+
+  it('returns not_found for an unknown match', async () => {
+    expect(await deleteMatch(db, 999999, ids.Alex)).toEqual({ status: 'not_found' });
+  });
+
+  it('returns not_found when the match disappears between the check and the delete', async () => {
+    const { matchId } = await recordMatch(db, input(), ids.Alex);
+    const racing = {
+      execute: (stmt: Parameters<Client['execute']>[0]) => db.execute(stmt),
+      batch: async (stmts: Parameters<Client['batch']>[0], mode: Parameters<Client['batch']>[1]) => {
+        await db.batch([`DELETE FROM match_players`, `DELETE FROM matches`], 'write');
+        return db.batch(stmts, mode);
+      },
+    } as unknown as Client;
+    expect(await deleteMatch(racing, matchId, ids.Alex)).toEqual({ status: 'not_found' });
+  });
+});
+
+describe('getMatchPlayerIds', () => {
+  it('returns the players of each match in slot order and skips matches without links', async () => {
+    const first = await recordMatch(db, input(), ids.Alex);
+    const second = await recordMatch(
+      db,
+      input({ team1_player1: { userId: ids.Dana }, team2_player2: { userId: ids.Alex } }),
+      ids.Bob
+    );
+    const legacy = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('W', 'X', 'Y', 'Z', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const map = await getMatchPlayerIds(db, [first.matchId, second.matchId, Number(legacy.lastInsertRowid)]);
+    expect(map.get(first.matchId)?.map((p) => p.username)).toEqual(['Alex', 'Bob', 'Cara', 'Dana']);
+    expect(map.get(second.matchId)?.map((p) => p.id)).toEqual([ids.Dana, ids.Bob, ids.Cara, ids.Alex]);
+    expect(map.has(Number(legacy.lastInsertRowid))).toBe(false);
+  });
+
+  it('places each link by team and position and skips matches with fewer than four links', async () => {
+    // Legacy match "Ann, ann, Bob, Cat": the backfill links Ann once, so
+    // team 1 position 2 has no link.
+    const legacy = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('Ann', 'ann', 'Bob', 'Cat', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const legacyId = Number(legacy.lastInsertRowid);
+    for (const [userId, team, position] of [
+      [ids.Alex, 1, 1],
+      [ids.Bob, 2, 1],
+      [ids.Cara, 2, 2],
+    ]) {
+      await db.execute({
+        sql: 'INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)',
+        args: [legacyId, userId, team, position],
+      });
+    }
+    // A full match whose links were inserted out of slot order.
+    const full = await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES ('Alex', 'Bob', 'Cara', 'Dana', 1, 0, ?)`,
+      args: [ids.Alex],
+    });
+    const fullId = Number(full.lastInsertRowid);
+    for (const [userId, team, position] of [
+      [ids.Dana, 2, 2],
+      [ids.Bob, 1, 2],
+      [ids.Cara, 2, 1],
+      [ids.Alex, 1, 1],
+    ]) {
+      await db.execute({
+        sql: 'INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)',
+        args: [fullId, userId, team, position],
+      });
+    }
+
+    const map = await getMatchPlayerIds(db, [legacyId, fullId]);
+    expect(map.has(legacyId)).toBe(false);
+    expect(map.get(fullId)?.map((p) => p.id)).toEqual([ids.Alex, ids.Bob, ids.Cara, ids.Dana]);
+  });
+
+  it('returns an empty map without querying for no ids', async () => {
+    const map = await getMatchPlayerIds({} as Client, []);
+    expect(map.size).toBe(0);
   });
 });

@@ -43,10 +43,22 @@ Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', 
 - `npm run test:coverage` prints the report, writes `coverage/lcov.info`, and exits non-zero below the threshold.
 - Coverage is measured over the paths in `coverage.include`. It covers `lib/` and `app/api/` now. When an area gets its first tests (for example `components/`), add it to `coverage.include` in the same pull request so the gate applies to it from then on. Do not remove paths from the list.
 
+## Garmin watch app tests
+
+The watch app in `garmin/` is Monkey C and is tested separately from the TypeScript code.
+
+- Unit tests use the Connect IQ SDK's Run No Evil framework: functions annotated `(:test)` that take a `Logger` and return `true` on success, using `Test.assert`, `Test.assertEqual` and friends. They live in `garmin/tests/`.
+- Every non-view class (anything that does not draw or handle input through `WatchUi`) needs tests for the normal path, each error case and each branch that changes the result. Views and delegates are kept thin so they need none.
+- A bug fix in Monkey C needs a test that fails without the fix.
+- The SDK is not available in the sprint environment, so these tests run only in CI, in the **Garmin watch app** job. A pull request that touches `garmin/` is merged only when that check is green.
+- Monkey C is outside the Vitest coverage figure. It does not count towards, or excuse, the 70% gate: `npm run test:coverage` must still pass at or above 70% for the TypeScript code in every pull request, including Garmin ones.
+
 ## CI
 
 `.github/workflows/ci.yml` runs `npm run test:coverage` on every pull request and on pushes to `main`. A pull request below 70% coverage, or with a failing test, fails the **Tests and coverage** check.
 
 The **API end-to-end** job runs `npm run build` and then `npm run test:e2e` (`scripts/e2e-api.sh`), which starts the production server and calls the API with curl. It generates a `JWT_SECRET` per run and keeps the database and server log in the runner temp directory; the log is uploaded as the `e2e-server-log` artifact. A failing request prints `FAIL [step]` with the expected and actual HTTP status and the response body, followed by the server log. When you add or change an API route, add a step to the script.
 
-Never skip, disable or delete a test to make CI pass.
+The **Garmin watch app** job (added by the scaffold issue, #96) runs when `garmin/**` or the workflow changes. It obtains the Connect IQ SDK, generates a throwaway developer key, compiles the app with `monkeyc` for every target device in [INSTRUCTIONS.md](INSTRUCTIONS.md#target-devices) and runs the Run No Evil tests in the simulator. It is the only way to prove that Monkey C code builds and its tests pass.
+
+Never skip, disable or delete a test to make CI pass. This applies to `(:test)` functions too.

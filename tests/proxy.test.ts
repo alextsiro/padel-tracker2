@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { NextRequest } from 'next/server';
-import { config, middleware } from '../middleware';
+import { config, proxy } from '../proxy';
 
 const SELF = 'http://localhost:3000';
 const ALLOWED = 'https://flutter.example';
@@ -13,7 +15,7 @@ function request(method: string, origin?: string): NextRequest {
   return new NextRequest(`${SELF}/api/matches`, { method, headers });
 }
 
-describe('middleware CORS', () => {
+describe('proxy CORS', () => {
   const previous = process.env.ALLOWED_ORIGINS;
 
   beforeEach(() => {
@@ -25,12 +27,18 @@ describe('middleware CORS', () => {
     else process.env.ALLOWED_ORIGINS = previous;
   });
 
+  it('uses the Next.js 16 proxy file convention, not the deprecated middleware one', () => {
+    const root = join(__dirname, '..');
+    expect(existsSync(join(root, 'proxy.ts'))).toBe(true);
+    expect(existsSync(join(root, 'middleware.ts'))).toBe(false);
+  });
+
   it('only runs on /api/*', () => {
     expect(config.matcher).toBe('/api/:path*');
   });
 
   it('echoes an allowed origin and sets Vary: Origin', () => {
-    const res = middleware(request('GET', ALLOWED));
+    const res = proxy(request('GET', ALLOWED));
     expect(res.headers.get('x-middleware-next')).toBe('1');
     expect(res.headers.get('access-control-allow-origin')).toBe(ALLOWED);
     expect(res.headers.get('access-control-allow-methods')).toContain('POST');
@@ -39,7 +47,7 @@ describe('middleware CORS', () => {
   });
 
   it('sends no CORS headers to a disallowed origin', () => {
-    const res = middleware(request('GET', DISALLOWED));
+    const res = proxy(request('GET', DISALLOWED));
     expect(res.headers.get('x-middleware-next')).toBe('1');
     expect(res.headers.get('access-control-allow-origin')).toBeNull();
     expect(res.headers.get('access-control-allow-methods')).toBeNull();
@@ -48,12 +56,12 @@ describe('middleware CORS', () => {
 
   it('never sends a wildcard origin', () => {
     for (const origin of [ALLOWED, DISALLOWED, undefined]) {
-      expect(middleware(request('GET', origin)).headers.get('access-control-allow-origin')).not.toBe('*');
+      expect(proxy(request('GET', origin)).headers.get('access-control-allow-origin')).not.toBe('*');
     }
   });
 
   it('passes requests without an Origin through without CORS headers', () => {
-    const res = middleware(request('GET'));
+    const res = proxy(request('GET'));
     expect(res.headers.get('x-middleware-next')).toBe('1');
     expect(res.headers.get('access-control-allow-origin')).toBeNull();
     expect(res.headers.get('vary')).toBe('Origin');
@@ -61,9 +69,9 @@ describe('middleware CORS', () => {
 
   it('allows the same origin (Flutter client at /app) even when ALLOWED_ORIGINS is unset', () => {
     delete process.env.ALLOWED_ORIGINS;
-    const res = middleware(request('POST', SELF));
+    const res = proxy(request('POST', SELF));
     expect(res.headers.get('access-control-allow-origin')).toBe(SELF);
-    expect(middleware(request('GET', ALLOWED)).headers.get('access-control-allow-origin')).toBeNull();
+    expect(proxy(request('GET', ALLOWED)).headers.get('access-control-allow-origin')).toBeNull();
   });
 
   it('rejects a downgraded scheme on the same host', () => {
@@ -71,11 +79,11 @@ describe('middleware CORS', () => {
     const req = new NextRequest('https://padel.example/api/matches', {
       headers: { host: 'padel.example', origin: 'http://padel.example' },
     });
-    expect(middleware(req).headers.get('access-control-allow-origin')).toBeNull();
+    expect(proxy(req).headers.get('access-control-allow-origin')).toBeNull();
   });
 
   it('answers an allowed preflight with 204 and CORS headers', async () => {
-    const res = middleware(request('OPTIONS', ALLOWED));
+    const res = proxy(request('OPTIONS', ALLOWED));
     expect(res.status).toBe(204);
     expect(res.headers.get('x-middleware-next')).toBeNull();
     expect(res.headers.get('access-control-allow-origin')).toBe(ALLOWED);
@@ -86,7 +94,7 @@ describe('middleware CORS', () => {
   });
 
   it('answers a disallowed preflight without CORS headers', () => {
-    const res = middleware(request('OPTIONS', DISALLOWED));
+    const res = proxy(request('OPTIONS', DISALLOWED));
     expect(res.status).toBe(204);
     expect(res.headers.get('access-control-allow-origin')).toBeNull();
     expect(res.headers.get('access-control-allow-methods')).toBeNull();

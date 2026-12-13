@@ -3,13 +3,13 @@ import Toybox.Test;
 
 (:test)
 function serverConfigKeepsAUrlWithoutTrailingSlash(logger as Test.Logger) as Boolean {
-    Test.assertEqual(ServerConfig.normalize("https://padel.example.com"), "https://padel.example.com");
+    Test.assert("https://padel.example.com".equals(ServerConfig.normalize("https://padel.example.com")));
     return true;
 }
 
 (:test)
 function serverConfigStripsTrailingSlashes(logger as Test.Logger) as Boolean {
-    Test.assertEqual(ServerConfig.normalize("https://padel.example.com//"), "https://padel.example.com");
+    Test.assert("https://padel.example.com".equals(ServerConfig.normalize("https://padel.example.com//")));
     return true;
 }
 

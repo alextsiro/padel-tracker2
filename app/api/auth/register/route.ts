@@ -82,12 +82,26 @@ export async function POST(req: NextRequest) {
       // claim the same guest at once, the second must not overwrite the
       // email and password the first one set. It must also not take an
       // email (ignoring case) that another user got since the check above.
-      const result = await db.execute({
-        sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
-              WHERE id = ? AND is_guest = 1
-                AND NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?)`,
-        args: [username, usernameKey, email, hashedPassword, userId, email, userId],
-      });
+      //
+      // Legacy data can hold two guests whose names differ only in case
+      // ("ana" and "Ana"). Renaming the lowest-id one to the other's exact
+      // name violates the case-sensitive UNIQUE on users.username; that is
+      // a taken name (409), not a server error. The guests stay as they are
+      // until they are merged (#62).
+      let result;
+      try {
+        result = await db.execute({
+          sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
+                WHERE id = ? AND is_guest = 1
+                  AND NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?)`,
+          args: [username, usernameKey, email, hashedPassword, userId, email, userId],
+        });
+      } catch (error) {
+        if (isUsernameUniqueViolation(error)) {
+          return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
+        }
+        throw error;
+      }
       if (result.rowsAffected === 0) {
         return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
       }
@@ -125,4 +139,9 @@ export async function POST(req: NextRequest) {
     console.error(error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
+}
+
+/** True for SQLite's UNIQUE constraint error on users.username. */
+function isUsernameUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed: users\.username\b/.test(error.message);
 }

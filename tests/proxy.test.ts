@@ -93,6 +93,14 @@ describe('proxy CORS', () => {
     expect(await res.text()).toBe('');
   });
 
+  it('allows the Idempotency-Key header in an allowed preflight', () => {
+    const res = proxy(request('OPTIONS', ALLOWED));
+    const allowed = (res.headers.get('access-control-allow-headers') ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase());
+    expect(allowed).toEqual(expect.arrayContaining(['content-type', 'authorization', 'idempotency-key']));
+  });
+
   it('answers a disallowed preflight without CORS headers', () => {
     const res = proxy(request('OPTIONS', DISALLOWED));
     expect(res.status).toBe(204);

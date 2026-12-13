@@ -57,3 +57,9 @@ padel_tracker_flutter/build/
 padel_tracker_flutter/.idea/
 padel_tracker_flutter/*.iml
 padel_tracker_flutter/.git/
+
+# Garmin Connect IQ build output and developer keys (*.pem is ignored above)
+garmin/bin/
+*.prg
+*.iq
+*.der

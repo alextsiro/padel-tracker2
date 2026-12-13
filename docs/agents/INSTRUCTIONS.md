@@ -87,8 +87,9 @@ The watch app is a Garmin Connect IQ **watch app** written in Monkey C, kept in 
 | `garmin/source/` | Monkey C source, one class per file. Logic classes are kept apart from `WatchUi` views and delegates |
 | `garmin/resources/` | Strings (`resources/strings`), launcher icon, layouts, `properties.xml` and `settings.xml` (the `serverUrl` setting) |
 | `garmin/tests/` | Run No Evil unit tests (`(:test)` functions) |
+| `garmin/ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator (used by CI) |
 
-The scaffold issue (#96) creates this layout and adds `garmin/README.md` with how to build and sideload the app on a developer machine.
+`garmin/README.md` explains how to build and sideload the app on a developer machine, how to set `serverUrl`, and where CI gets the SDK.
 
 ### Building and testing
 
@@ -102,12 +103,12 @@ Default targets, used in `manifest.xml` and built in CI:
 - `epix2`
 - `fr255`, `fr265`, `fr955`, `fr965`
 - `venu2`, `venu3`
-- Venu 4 (both case sizes)
+- `venu441mm`, `venu445mm` (Venu 4, 41 mm and 45 mm)
 - `vivoactive5`
 
 Minimum Connect IQ API level: **4.0.0**.
 
-These device ids were written from memory. The scaffold issue (#96) confirms each one against the Connect IQ SDK's device list when it sets up CI and corrects this list if an id differs. The Venu 4 ids are deliberately not written here because they are unverified; #96 adds them. The repository owner can change the device list and the minimum API level; agents do not change them unless an issue asks for it.
+All ids were confirmed in #96 against the device files of Connect IQ SDK 9.3.0 (devices retrieved 2026-11-19), the SDK the **Garmin watch app** CI job uses: every id exists and the app builds for each. The Venu 4 ids were added then. The CI job reads the list from `garmin/manifest.xml` and fails when an id is missing from the SDK's device files. The repository owner can change the device list and the minimum API level; agents do not change them unless an issue asks for it.
 
 ## Labels
 

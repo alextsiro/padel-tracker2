@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     // Prebuilt Flutter web bundle and generated coverage reports.
     "public/app/**",
     "coverage/**",
+    // Garmin Connect IQ watch app (Monkey C), built by its own CI job.
+    "garmin/**",
   ]),
 ]);
 

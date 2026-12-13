@@ -1,0 +1,4 @@
+<properties>
+    <!-- Base URL of the Padel Tracker API. Empty until the user sets it in Garmin Connect. -->
+    <property id="serverUrl" type="string"></property>
+</properties>

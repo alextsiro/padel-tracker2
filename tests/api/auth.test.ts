@@ -318,6 +318,9 @@ describe('POST /api/auth/register', () => {
     ['\u200B\u200B', 'zwsp'],
     ['\u200C\u200D\u2060', 'joiners'],
     [' \u200B A \u200B ', 'one-visible'],
+    ['\u{1F600}', 'one-emoji'],
+    ['e\u0301', 'nfd-accent'],
+    ['\u2800\u2800', 'braille-blank'],
   ])('rejects a username without 2 visible characters (%j) (#91)', async (username, tag) => {
     const email = `invisible-${tag}@test.com`;
     const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
@@ -332,6 +335,28 @@ describe('POST /api/auth/register', () => {
     );
     expect(res.status).toBe(201);
     expect((await userRow('zoe.diaeresis@test.com')).username).toBe('Zoë');
+  });
+
+  it('counts username length in graphemes (#108)', async () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    for (const [username, tag] of [['\u674E\u660E', 'cjk'], [family.repeat(40), 'family40']]) {
+      const email = `grapheme-${tag}@test.com`;
+      const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+      expect(res.status).toBe(201);
+      expect((await userRow(email)).username).toBe(username);
+    }
+    const res = await register(
+      post('/api/auth/register', { username: family.repeat(41), email: 'grapheme-family41@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Username must be at most 40 characters' });
+    for (const [username, tag] of [[`A${'\u200B'.repeat(10000)}B`, 'zwsp-pad'], [`A${'\u0301'.repeat(10000)}B`, 'mark-pad']]) {
+      const email = `grapheme-${tag}@test.com`;
+      const padded = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+      expect(padded.status).toBe(400);
+      expect(await padded.json()).toEqual({ error: 'Username must be at most 40 characters' });
+      expect(await userRow(email)).toBeUndefined();
+    }
   });
 
   it('accepts usernames of exactly 2 and 40 characters', async () => {
@@ -378,17 +403,23 @@ describe('POST /api/auth/register', () => {
   });
 
   it('returns 409 when another account takes the name key between the check and the insert', async () => {
+    // The account that wins the race; created here so the test does not
+    // depend on users other tests insert (it must pass in any order).
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+      args: ['Keyracer', 'keyracer', 'keyracer@test.com', await bcrypt.hash('secret1', 4)],
+    });
     const execute = db.execute.bind(db);
     vi.spyOn(db, 'execute').mockImplementation(((stmt: InStatement) => {
       const sql = typeof stmt === 'string' ? stmt : stmt.sql;
       if (sql.startsWith('SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE username_key')) {
-        // Pretend the name was still free when checked; 'Taken' exists.
+        // Pretend the name was still free when checked; 'Keyracer' exists.
         return execute({ sql: 'SELECT id, is_guest FROM users WHERE 0', args: [] });
       }
       return execute(stmt);
     }) as Client['execute']);
     const res = await register(
-      post('/api/auth/register', { username: 'tAkEn', email: 'race@test.com', password: 'secret1' })
+      post('/api/auth/register', { username: 'kEyRaCeR', email: 'race@test.com', password: 'secret1' })
     );
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'Username or email already taken' });

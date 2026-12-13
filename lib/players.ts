@@ -78,11 +78,55 @@ export async function findUserById(
 /**
  * Characters that render as nothing: Unicode default-ignorable code points
  * (zero width space U+200B, ZWNJ/ZWJ U+200C/U+200D, word joiner U+2060, BOM
- * U+FEFF, soft hyphen, variation selectors, Hangul fillers, ...) and all
- * format characters (general category Cf). JavaScript's \s matches none of
- * them, so normalizeUsername() keeps them.
+ * U+FEFF, soft hyphen, variation selectors, Hangul fillers, ...) and format
+ * characters (general category Cf), except the prepended concatenation marks
+ * (U+0600-U+0605, U+06DD, U+070F, U+0890-U+0891, U+08E2, U+110BD, U+110CD),
+ * which are Cf but render (#108). JavaScript's \s matches none of them, so
+ * normalizeUsername() keeps them.
+ *
+ * ECMAScript has no \p{Prepended_Concatenation_Mark}, and the `v` flag's set
+ * subtraction needs an ES2024 target, so the marks are listed explicitly.
  */
-const INVISIBLE_CHARS = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+const INVISIBLE_CHARS =
+  /(?![\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}])[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+
+/**
+ * Characters that take a character cell but show nothing; they do not count
+ * towards the minimum length: U+2800 BRAILLE PATTERN BLANK (#108).
+ */
+const BLANK_OR_INVISIBLE_CHARS = new RegExp(`${INVISIBLE_CHARS.source}|\\u2800`, 'gu');
+
+/**
+ * A ceiling on the stored name in UTF-16 code units. The limits count
+ * visible graphemes, and a grapheme can carry any number of combining marks
+ * or invisible characters, so without it a name had no real length cap.
+ * 400 leaves room for 40 of the longest common graphemes (emoji ZWJ
+ * sequences of up to about 10 code units).
+ */
+const MAX_NAME_CODE_UNITS = 400;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function graphemeList(text: string): string[] {
+  return Array.from(graphemes.segment(text), (s) => s.segment);
+}
+
+/** The number of user-perceived characters (grapheme clusters) in `text`. */
+export function graphemeCount(text: string): number {
+  return graphemeList(text).length;
+}
+
+/**
+ * The number of visible user-perceived characters in a name: grapheme
+ * clusters made only of characters matching `hidden` are dropped, then
+ * whitespace is trimmed and collapsed again. A cluster that has a visible
+ * character keeps its invisible parts, so an emoji ZWJ sequence or an emoji
+ * with a variation selector still counts as one character.
+ */
+function visibleGraphemeCount(name: string, hidden: RegExp): number {
+  const kept = graphemeList(name).filter((g) => g.replace(hidden, '') !== '');
+  return graphemeCount(normalizeUsername(kept.join('')));
+}
 
 /**
  * The visible part of a normalised name: invisible characters removed, then
@@ -95,15 +139,22 @@ export function visibleName(name: string): string {
 
 /**
  * The length rule for every name a user can have, player or account: 2 to 40
- * characters after normalizeUsername(). The minimum counts only visible
- * characters, so a name made only of invisible characters (or with fewer than
- * 2 visible ones) is rejected instead of being stripped (#91); the maximum
- * counts the whole normalised name. Returns a user-facing error that starts
- * with `label`, or null when the normalised name is valid.
+ * characters after normalizeUsername(). Both limits count user-perceived
+ * characters (grapheme clusters, so an emoji or a letter with combining
+ * accents is one character) of the visible name (#108). The minimum also
+ * ignores blank-looking characters such as U+2800, so a name made only of
+ * invisible or blank characters (or with fewer than 2 visible ones) is
+ * rejected instead of being stripped (#91). A name longer than 400 UTF-16
+ * code units is also too long, whatever it counts as. Returns a user-facing error that
+ * starts with `label`, or null when the normalised name is valid.
  */
 export function nameLengthError(name: string, label: string): string | null {
-  if (visibleName(name).length < 2) return `${label} must be at least 2 characters`;
-  if (name.length > 40) return `${label} must be at most 40 characters`;
+  if (visibleGraphemeCount(name, BLANK_OR_INVISIBLE_CHARS) < 2) {
+    return `${label} must be at least 2 characters`;
+  }
+  if (name.length > MAX_NAME_CODE_UNITS || visibleGraphemeCount(name, INVISIBLE_CHARS) > 40) {
+    return `${label} must be at most 40 characters`;
+  }
   return null;
 }
 

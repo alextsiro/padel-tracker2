@@ -1,0 +1,11 @@
+<strings>
+    <string id="AppName">Padel Tracker</string>
+    <string id="MenuTitle">Padel</string>
+    <string id="MenuNewMatch">New match</string>
+    <string id="MenuLeaderboard">Leaderboard</string>
+    <string id="MenuMyStats">My stats</string>
+    <string id="MenuLinkWatch">Link watch</string>
+    <string id="ComingSoon">Coming soon</string>
+    <string id="ServerUrlTitle">Server URL</string>
+    <string id="ServerUrlPrompt">Address of the Padel Tracker server, for example https://padel.example.com</string>
+</strings>

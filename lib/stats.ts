@@ -96,8 +96,17 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
       { name: String(m.team2_player1), team: 2 },
       { name: String(m.team2_player2), team: 2 },
     ];
+    // A match counts at most once per distinct lowercased name (#61). When a
+    // name fills more than one slot, the first slot in the order above wins:
+    // team 1 before team 2, so a name on both teams counts for team 1. This is
+    // the rule backfillMatchPlayers applies (it walks the slots in the same
+    // order and skips a second link for the same player), so the totals are
+    // the same before and after a backfill.
+    const counted = new Set<string>();
     for (const slot of slots) {
       const key = slot.name.toLowerCase();
+      if (counted.has(key)) continue;
+      counted.add(key);
       let s = legacy.get(key);
       if (!s) {
         s = {

@@ -43,4 +43,8 @@ Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', 
 
 ## CI
 
-`.github/workflows/ci.yml` runs `npm run test:coverage` on every pull request and on pushes to `main`. A pull request below 70% coverage, or with a failing test, fails the **Tests and coverage** check. Never skip, disable or delete a test to make CI pass.
+`.github/workflows/ci.yml` runs `npm run test:coverage` on every pull request and on pushes to `main`. A pull request below 70% coverage, or with a failing test, fails the **Tests and coverage** check.
+
+The **API end-to-end** job runs `npm run build` and then `npm run test:e2e` (`scripts/e2e-api.sh`), which starts the production server and calls the API with curl. It generates a `JWT_SECRET` per run and keeps the database and server log in the runner temp directory; the log is uploaded as the `e2e-server-log` artifact. A failing request prints `FAIL [step]` with the expected and actual HTTP status and the response body, followed by the server log. When you add or change an API route, add a step to the script.
+
+Never skip, disable or delete a test to make CI pass.

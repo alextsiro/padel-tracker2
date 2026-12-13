@@ -35,7 +35,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `npm run test:coverage` | Tests with the 70% coverage gate |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
-| `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first) |
+| `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first). Starts `next start` on port 3456 (`E2E_PORT`) with a throwaway database (`E2E_DB_PATH`) and a random `JWT_SECRET` unless one is set; the server log goes to `$RUNNER_TEMP`, `$TMPDIR` or `/tmp` (`E2E_LOG_DIR`) |
 
 ## Repository layout
 
@@ -50,7 +50,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `lib/stats.ts` | Leaderboard computation and legacy match backfill |
 | `middleware.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
-| `scripts/` | Older ad-hoc test and build scripts |
+| `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
 | `public/app/` | Prebuilt Flutter web client served at `/app` |
 | `docs/agents/` | These reference files |
 

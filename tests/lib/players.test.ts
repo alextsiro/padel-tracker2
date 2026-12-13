@@ -6,6 +6,9 @@ import {
   findUserById,
   findUserByUsername,
   guestEmailFor,
+  guestIdExpression,
+  insertGuestStatement,
+  lookupPlayer,
   normalizeUsername,
   resolvePlayer,
   searchUsers,
@@ -97,6 +100,79 @@ describe('resolvePlayer', () => {
   it('throws on missing input', async () => {
     await expect(resolvePlayer(db, null)).rejects.toThrow('Player is required');
     await expect(resolvePlayer(db, { userId: 99999 })).rejects.toThrow('userId or username');
+  });
+});
+
+describe('lookupPlayer', () => {
+  async function userCount(): Promise<number> {
+    const { rows } = await db.execute('SELECT COUNT(*) AS n FROM users');
+    return Number(rows[0].n);
+  }
+
+  it('finds existing users by name or id without writing anything', async () => {
+    const before = await userCount();
+    expect(await lookupPlayer(db, ' alex ')).toEqual({
+      player: { id: alexId, username: 'Alex', is_guest: 0 },
+    });
+    expect(await lookupPlayer(db, { userId: alexId, username: 'Other' })).toMatchObject({
+      player: { id: alexId },
+    });
+    expect(await lookupPlayer(db, { userId: 99999, username: 'alex' })).toMatchObject({
+      player: { id: alexId },
+    });
+    expect(await userCount()).toBe(before);
+  });
+
+  it('returns an unknown name as a new guest without creating it', async () => {
+    const before = await userCount();
+    expect(await lookupPlayer(db, '  Brand   New ')).toEqual({
+      guest: { username: 'Brand New', email: 'guest+brand-new@players.local' },
+    });
+    expect(await findUserByUsername(db, 'Brand New')).toBeNull();
+    expect(await userCount()).toBe(before);
+  });
+
+  it('falls back to the owner of a colliding guest email', async () => {
+    const owner = await findOrCreatePlayer(db, 'Mo-Mo');
+    expect(await lookupPlayer(db, 'Mo Mo')).toMatchObject({ player: { id: owner.id } });
+  });
+
+  it('throws the same errors as resolvePlayer', async () => {
+    await expect(lookupPlayer(db, null)).rejects.toThrow('Player is required');
+    await expect(lookupPlayer(db, { userId: 99999 })).rejects.toThrow('userId or username');
+    await expect(lookupPlayer(db, 'x')).rejects.toThrow('at least 2');
+    await expect(lookupPlayer(db, 'x'.repeat(41))).rejects.toThrow('at most 40');
+  });
+});
+
+describe('insertGuestStatement and guestIdExpression', () => {
+  async function idOf(guest: { username: string; email: string }): Promise<number | null> {
+    const expr = guestIdExpression(guest);
+    const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+    return rows[0].id === null ? null : Number(rows[0].id);
+  }
+
+  it('creates the guest, and the expression finds it', async () => {
+    const guest = { username: 'Fresh Guest', email: guestEmailFor('Fresh Guest') };
+    expect(await idOf(guest)).toBeNull();
+    await db.execute(await insertGuestStatement(guest));
+    const created = await findUserByUsername(db, 'fresh guest');
+    expect(created).toMatchObject({ username: 'Fresh Guest', is_guest: 1 });
+    expect(await idOf(guest)).toBe(created!.id);
+  });
+
+  it('does nothing when the name or guest email was taken in the meantime', async () => {
+    const guest = { username: 'Late Guest', email: guestEmailFor('Late Guest') };
+    const statement = await insertGuestStatement(guest);
+    const other = await findOrCreatePlayer(db, 'LATE GUEST');
+    const result = await db.execute(statement);
+    expect(result.rowsAffected).toBe(0);
+    expect(await idOf(guest)).toBe(other.id);
+
+    const emailOnly = { username: 'Late-Guest', email: guestEmailFor('Late-Guest') };
+    const result2 = await db.execute(await insertGuestStatement(emailOnly));
+    expect(result2.rowsAffected).toBe(0);
+    expect(await idOf(emailOnly)).toBe(other.id);
   });
 });
 

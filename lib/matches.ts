@@ -1,5 +1,12 @@
-import type { Client, Row } from '@libsql/client';
-import { resolvePlayer, type PlayerInput, type PlayerRef } from './players';
+import type { Client, InStatement, InValue, Row } from '@libsql/client';
+import {
+  guestIdExpression,
+  insertGuestStatement,
+  lookupPlayer,
+  type NewGuest,
+  type PlayerInput,
+  type PlayerLookup,
+} from './players';
 
 export type PlayerSlot = PlayerInput | string;
 
@@ -80,74 +87,90 @@ export function validateMatchInput(body: unknown): MatchValidation {
 }
 
 /**
- * Resolve the four players (creating guests for new names), check they are
- * four different people, then write the match and its four player links in
- * one atomic write batch. Throws `MatchInputError` for bad players; any other
- * error is a database failure and leaves nothing behind.
+ * Look up the four players, check they are four different people, then
+ * create any new guests and write the match and its four player links in one
+ * atomic write batch. Throws `MatchInputError` for bad players; any other
+ * error is a database failure. Either way nothing is left behind: no match,
+ * no links and no new guest.
  */
 export async function recordMatch(
   db: Client,
   input: MatchInput,
   createdBy: number
 ): Promise<RecordedMatch> {
-  let players: PlayerRef[];
+  let slots: PlayerLookup[];
   try {
-    players = await Promise.all([
-      resolvePlayer(db, input.team1_player1),
-      resolvePlayer(db, input.team1_player2),
-      resolvePlayer(db, input.team2_player1),
-      resolvePlayer(db, input.team2_player2),
+    slots = await Promise.all([
+      lookupPlayer(db, input.team1_player1),
+      lookupPlayer(db, input.team1_player2),
+      lookupPlayer(db, input.team2_player1),
+      lookupPlayer(db, input.team2_player2),
     ]);
   } catch (err) {
     throw new MatchInputError(err instanceof Error ? err.message : 'Invalid player');
   }
 
-  if (new Set(players.map((p) => p.id)).size !== 4) {
+  // New guests are compared by guest email, which is derived from the
+  // normalised, lower-cased name, so `Zed` and ` zed ` are the same person.
+  const keys = slots.map((s) => ('player' in s ? `id:${s.player.id}` : `guest:${s.guest.email}`));
+  if (new Set(keys).size !== 4) {
     throw new MatchInputError('All four players must be different people');
   }
 
-  const [p11, p12, p21, p22] = players;
-  const links = [
-    { player: p11, team: 1, position: 1 },
-    { player: p12, team: 1, position: 2 },
-    { player: p21, team: 2, position: 1 },
-    { player: p22, team: 2, position: 2 },
+  const guests = slots.flatMap((s): NewGuest[] => ('guest' in s ? [s.guest] : []));
+  const guestInserts = await Promise.all(guests.map(insertGuestStatement));
+
+  // Each slot as an SQL value: a known user id, or a lookup of the guest
+  // created earlier in the same batch.
+  type SqlValue = { sql: string; args: InValue[] };
+  const ids = slots.map((s): SqlValue =>
+    'player' in s ? { sql: '?', args: [s.player.id] } : guestIdExpression(s.guest)
+  );
+  const names = slots.map((s, i): SqlValue =>
+    'player' in s
+      ? { sql: '?', args: [s.player.username] }
+      : { sql: `(SELECT username FROM users WHERE id = ${ids[i].sql})`, args: ids[i].args }
+  );
+  const positions = [
+    { team: 1, position: 1 },
+    { team: 1, position: 2 },
+    { team: 2, position: 1 },
+    { team: 2, position: 2 },
   ];
 
-  // One write batch runs as a single transaction: if any link fails, the
-  // match row is rolled back too. It also stays on the client's own
-  // connection, unlike an interactive transaction, so concurrent requests on
-  // a local file database do not hit SQLITE_BUSY. The links cannot use
-  // last_insert_rowid() (it changes after the first link), so they take the
-  // newest match id, which the write lock keeps stable within the batch.
-  const results = await db.batch(
-    [
-      {
-        sql: `INSERT INTO matches
-              (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          p11.username,
-          p12.username,
-          p21.username,
-          p22.username,
-          input.team1Sets,
-          input.team2Sets,
-          createdBy,
-        ],
-      },
-      ...links.map((link) => ({
-        sql: `INSERT INTO match_players (match_id, user_id, team, position)
-              VALUES ((SELECT MAX(id) FROM matches), ?, ?, ?)`,
-        args: [link.player.id, link.team, link.position],
-      })),
-    ],
-    'write'
-  );
+  // One write batch runs as a single transaction: if any statement fails,
+  // the new guests and the match row are rolled back too. It also stays on
+  // the client's own connection, unlike an interactive transaction, so
+  // concurrent requests on a local file database do not hit SQLITE_BUSY.
+  // The links cannot use last_insert_rowid() (it changes after the first
+  // link), so they take the newest match id, which the write lock keeps
+  // stable within the batch. UNIQUE(match_id, user_id) on match_players
+  // aborts the batch if two slots still end up as the same user.
+  const statements: InStatement[] = [
+    ...guestInserts,
+    {
+      sql: `INSERT INTO matches
+            (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+            VALUES (${names.map((n) => n.sql).join(', ')}, ?, ?, ?)`,
+      args: [...names.flatMap((n) => n.args), input.team1Sets, input.team2Sets, createdBy],
+    },
+    ...positions.map(({ team, position }, i) => ({
+      sql: `INSERT INTO match_players (match_id, user_id, team, position)
+            VALUES ((SELECT MAX(id) FROM matches), ${ids[i].sql}, ?, ?)`,
+      args: [...ids[i].args, team, position],
+    })),
+    `SELECT u.id, u.username
+     FROM match_players mp JOIN users u ON u.id = mp.user_id
+     WHERE mp.match_id = (SELECT MAX(id) FROM matches)
+     ORDER BY mp.team, mp.position`,
+  ];
+  const results = await db.batch(statements, 'write');
 
+  const matchResult = results[guestInserts.length];
+  const playerRows = results[results.length - 1].rows;
   return {
-    matchId: Number(results[0].lastInsertRowid),
-    players: players.map((p) => ({ id: p.id, username: p.username })),
+    matchId: Number(matchResult.lastInsertRowid),
+    players: playerRows.map((r) => ({ id: Number(r.id), username: String(r.username) })),
   };
 }
 

@@ -19,7 +19,7 @@ async function addUser(name: string): Promise<number> {
   return Number(res.lastInsertRowid);
 }
 
-async function count(table: 'matches' | 'match_players'): Promise<number> {
+async function count(table: 'matches' | 'match_players' | 'users'): Promise<number> {
   const { rows } = await db.execute(`SELECT COUNT(*) AS n FROM ${table}`);
   return Number(rows[0].n);
 }
@@ -145,6 +145,15 @@ describe('POST /api/matches', () => {
     expect(await count('matches')).toBe(0);
   });
 
+  it('returns 400 and creates no guest when the same new name is in two slots', async () => {
+    const users = await count('users');
+    const res = await POST(post(body({ team2_player1: 'Zed', team2_player2: 'zed' })));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'All four players must be different people' });
+    expect(await count('users')).toBe(users);
+    expect(await count('matches')).toBe(0);
+  });
+
   it('returns 500 and leaves no matches row when a player link fails', async () => {
     await db.execute(`
       CREATE TRIGGER fail_last_link BEFORE INSERT ON match_players
@@ -159,6 +168,11 @@ describe('POST /api/matches', () => {
       expect(logged).toHaveBeenCalledWith('Failed to record match:', expect.any(Error));
       expect(await count('matches')).toBe(0);
       expect(await count('match_players')).toBe(0);
+
+      const users = await count('users');
+      const withGuest = await POST(post(body({ team2_player2: 'Never Saved' })));
+      expect(withGuest.status).toBe(500);
+      expect(await count('users')).toBe(users);
     } finally {
       await db.execute('DROP TRIGGER IF EXISTS fail_last_link');
     }

@@ -20,7 +20,7 @@ async function addUser(name: string): Promise<number> {
   return Number(res.lastInsertRowid);
 }
 
-async function count(table: 'matches' | 'match_players'): Promise<number> {
+async function count(table: 'matches' | 'match_players' | 'users'): Promise<number> {
   const { rows } = await db.execute(`SELECT COUNT(*) AS n FROM ${table}`);
   return Number(rows[0].n);
 }
@@ -198,6 +198,73 @@ describe('recordMatch', () => {
     expect(await count('matches')).toBe(0);
   });
 
+  it('rejects the same new guest name in two slots without creating it', async () => {
+    const users = await count('users');
+    for (const [a, b] of [
+      ['Zed', 'Zed'],
+      ['Zed', '  zED '],
+      [{ username: 'Zed' }, 'zed'],
+    ] as const) {
+      const err = await recordMatch(
+        db,
+        input({ team2_player1: a, team2_player2: b }),
+        ids.Alex
+      ).catch((e) => e);
+      expect(err).toBeInstanceOf(MatchInputError);
+      expect(err.message).toBe('All four players must be different people');
+    }
+    expect(await count('users')).toBe(users);
+    expect(await count('matches')).toBe(0);
+  });
+
+  it('creates no guest when another slot fails to resolve', async () => {
+    const users = await count('users');
+    const err = await recordMatch(
+      db,
+      input({ team2_player1: 'Orphan Guest', team2_player2: 'X' }),
+      ids.Alex
+    ).catch((e) => e);
+    expect(err).toBeInstanceOf(MatchInputError);
+    expect(err.message).toBe('Player name must be at least 2 characters');
+    expect(await count('users')).toBe(users);
+  });
+
+  it('creates new guests for two new names and returns them in slot order', async () => {
+    const result = await recordMatch(
+      db,
+      input({ team1_player2: ' Two   Words ', team2_player1: { username: 'Second New' } }),
+      ids.Alex
+    );
+    const first = await db.execute(`SELECT id FROM users WHERE username = 'Two Words'`);
+    const second = await db.execute(`SELECT id FROM users WHERE username = 'Second New'`);
+    expect(result.players).toEqual([
+      { id: ids.Alex, username: 'Alex' },
+      { id: Number(first.rows[0].id), username: 'Two Words' },
+      { id: Number(second.rows[0].id), username: 'Second New' },
+      { id: ids.Dana, username: 'Dana' },
+    ]);
+    const match = await db.execute({
+      sql: 'SELECT team1_player2, team2_player1 FROM matches WHERE id = ?',
+      args: [result.matchId],
+    });
+    expect(match.rows[0]).toMatchObject({ team1_player2: 'Two Words', team2_player1: 'Second New' });
+  });
+
+  it('creates one guest when parallel recordings use the same new name', async () => {
+    const results = await Promise.all(
+      [1, 2, 3].map((sets) =>
+        recordMatch(db, input({ team2_player2: 'Shared Newbie', team1Sets: sets }), ids.Alex)
+      )
+    );
+    const guests = await db.execute(`SELECT id FROM users WHERE username = 'Shared Newbie'`);
+    expect(guests.rows).toHaveLength(1);
+    const guestId = Number(guests.rows[0].id);
+    for (const r of results) {
+      expect(r.players[3]).toEqual({ id: guestId, username: 'Shared Newbie' });
+    }
+    expect(await count('match_players')).toBe(12);
+  });
+
   it('turns a player resolution error into a MatchInputError', async () => {
     const err = await recordMatch(db, input({ team2_player1: 'X' }), ids.Alex).catch((e) => e);
     expect(err).toBeInstanceOf(MatchInputError);
@@ -230,6 +297,19 @@ describe('recordMatch', () => {
       expect(err).not.toBeInstanceOf(MatchInputError);
       expect(await count('matches')).toBe(0);
       expect(await count('match_players')).toBe(0);
+    });
+
+    it('leaves no new guest behind', async () => {
+      const users = await count('users');
+      const err = await recordMatch(
+        db,
+        input({ team1_player2: 'Failed Guest', team2_player2: 'Other Failed' }),
+        ids.Alex
+      ).catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(MatchInputError);
+      expect(await count('users')).toBe(users);
+      expect(await count('matches')).toBe(0);
     });
   });
 });

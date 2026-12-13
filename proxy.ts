@@ -3,7 +3,7 @@ import { corsHeaders, parseAllowedOrigins, type CorsContext } from './lib/cors';
 
 // Only origins in ALLOWED_ORIGINS (comma-separated) and the app's own origin
 // get CORS headers. Read per request so tests and runtime env changes apply.
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const origin = req.headers.get('origin');
   const ctx: CorsContext = {
     allowedOrigins: parseAllowedOrigins(process.env.ALLOWED_ORIGINS),

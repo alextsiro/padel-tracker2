@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-The app runs at http://localhost:3000. With no configuration it stores data in `data/padel.db`, created on first request.
+The app runs at http://localhost:3000. With no configuration it stores data in `data/padel.db`; the `data/` folder and the file are created on first request. For any local `file:` URL the app creates the missing parent folders.
 
 Environment variables (put them in `.env.local`, which is not committed; `.env.example` lists them all):
 
@@ -48,7 +48,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/stats.ts` | Leaderboard computation and legacy match backfill |
-| `middleware.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
+| `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
 | `public/app/` | Prebuilt Flutter web client served at `/app` |

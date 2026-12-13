@@ -176,16 +176,43 @@ describe('migrating old schemas', () => {
     expect(await count(db, 'users')).toBe(1);
   });
 
-  // Bug #26: when match_players does not exist yet, `DELETE FROM match_players`
-  // throws, the catch swallows it and the legacy matches table is never dropped.
-  it.fails('drops a legacy matches table even when match_players does not exist', async () => {
+  // Bug #26: `DELETE FROM match_players` used to throw here and a catch-all
+  // swallowed it, so the legacy matches table was never dropped.
+  it('drops a legacy matches table even when match_players does not exist', async () => {
     const url = await seedFile([
       CURRENT_USERS,
       LEGACY_MATCHES,
       `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
     ]);
     const db = await initDb(url);
-    expect(await columns(db, 'matches')).toContain('team1_player1');
+    const cols = await columns(db, 'matches');
+    expect(cols).toContain('team1_player1');
+    expect(cols).not.toContain('team1_score');
+    expect(await count(db, 'matches')).toBe(0);
+    expect(await columns(db, 'match_players')).toContain('position');
+  });
+
+  it('surfaces an unexpected error from the legacy matches migration', async () => {
+    const url = await seedFile([
+      CURRENT_USERS,
+      LEGACY_MATCHES,
+      `INSERT INTO matches (team1_score, team2_score) VALUES (6, 4)`,
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1)`,
+      `CREATE TRIGGER block_delete BEFORE DELETE ON match_players
+       BEGIN SELECT RAISE(ABORT, 'delete blocked'); END`,
+    ]);
+    vi.resetModules();
+    process.env.TURSO_DATABASE_URL = url;
+    const { getDb } = await import('../../lib/db');
+    await expect(getDb()).rejects.toThrow('delete blocked');
+
+    // The clear and the drop run in one batch, so nothing was half-applied.
+    const raw = createClient({ url });
+    openClients.push(raw);
+    expect(await columns(raw, 'matches')).toContain('team1_score');
+    expect(await count(raw, 'matches')).toBe(1);
+    expect(await count(raw, 'match_players')).toBe(1);
   });
 
   it('rebuilds match_players without position, keeping one row per match and team', async () => {
@@ -222,9 +249,9 @@ describe('migrating old schemas', () => {
     expect(tables.rows).toHaveLength(0);
   });
 
-  // Bug #25: every legacy row is copied with position 1, so INSERT OR IGNORE drops
-  // the second player of each team under UNIQUE(match_id, team, position).
-  it.fails('keeps all four players per match when adding position', async () => {
+  // Bug #25: every legacy row used to be copied with position 1, so the second
+  // player of each team was dropped under UNIQUE(match_id, team, position).
+  it('keeps all four players per match when adding position', async () => {
     const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
     const url = await seedFile([
       CURRENT_USERS,
@@ -236,6 +263,92 @@ describe('migrating old schemas', () => {
     ]);
     const db = await initDb(url);
     expect(await count(db, 'match_players')).toBe(4);
+    const { rows } = await db.execute(
+      `SELECT match_id, user_id, team, position FROM match_players ORDER BY id`
+    );
+    expect(rows.map((r) => [r.match_id, r.user_id, r.team, r.position].map(Number))).toEqual([
+      [1, 1, 1, 1],
+      [1, 2, 1, 2],
+      [1, 3, 2, 1],
+      [1, 4, 2, 2],
+    ]);
+  });
+
+  it('numbers positions by id within each match and team, whatever the insert order', async () => {
+    const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
+    const url = await seedFile([
+      CURRENT_USERS,
+      ...names.map((n, i) => insertUser(i + 1, n)),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, names, [2, 1]),
+      insertCurrentMatch(2, names, [0, 2]),
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (id, match_id, user_id, team) VALUES
+        (10, 2, 4, 2), (11, 1, 3, 2), (12, 2, 1, 1), (13, 1, 2, 1),
+        (14, 2, 3, 2), (15, 1, 4, 2), (16, 1, 1, 1), (17, 2, 2, 1)`,
+    ]);
+    const db = await initDb(url);
+    const { rows } = await db.execute(
+      `SELECT id, match_id, user_id, team, position FROM match_players ORDER BY match_id, team, position`
+    );
+    expect(rows.map((r) => [r.id, r.match_id, r.user_id, r.team, r.position].map(Number))).toEqual([
+      [13, 1, 2, 1, 1],
+      [16, 1, 1, 1, 2],
+      [11, 1, 3, 2, 1],
+      [15, 1, 4, 2, 2],
+      [12, 2, 1, 1, 1],
+      [17, 2, 2, 1, 2],
+      [10, 2, 4, 2, 1],
+      [14, 2, 3, 2, 2],
+    ]);
+  });
+
+  it('drops duplicate users and extra team players on purpose, keeping the lowest ids', async () => {
+    const names = ['Alex', 'Bob', 'Cara', 'Dana', 'Eve'];
+    const url = await seedFile([
+      CURRENT_USERS,
+      ...names.map((n, i) => insertUser(i + 1, n)),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, ['Alex', 'Bob', 'Cara', 'Dana'], [2, 1]),
+      LEGACY_MATCH_PLAYERS,
+      // id 2 repeats Alex on team 1, id 4 repeats Alex on team 2: both are
+      // duplicates of id 1. Team 2 then has Cara, Dana and Eve: Eve (id 7) is
+      // the third player and is dropped.
+      `INSERT INTO match_players (id, match_id, user_id, team) VALUES
+        (1, 1, 1, 1), (2, 1, 1, 1), (3, 1, 2, 1), (4, 1, 1, 2),
+        (5, 1, 3, 2), (6, 1, 4, 2), (7, 1, 5, 2)`,
+    ]);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const db = await initDb(url);
+
+    const { rows } = await db.execute(
+      `SELECT id, user_id, team, position FROM match_players ORDER BY id`
+    );
+    expect(rows.map((r) => [r.id, r.user_id, r.team, r.position].map(Number))).toEqual([
+      [1, 1, 1, 1],
+      [3, 2, 1, 2],
+      [5, 3, 2, 1],
+      [6, 4, 2, 2],
+    ]);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0][0]).toContain('dropped 3 row(s)');
+    warnSpy.mockRestore();
+  });
+
+  it('does not warn when every row fits the new constraints', async () => {
+    const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
+    const url = await seedFile([
+      CURRENT_USERS,
+      ...names.map((n, i) => insertUser(i + 1, n)),
+      CURRENT_MATCHES,
+      insertCurrentMatch(1, names, [2, 1]),
+      LEGACY_MATCH_PLAYERS,
+      `INSERT INTO match_players (match_id, user_id, team) VALUES (1, 1, 1), (1, 2, 1), (1, 3, 2), (1, 4, 2)`,
+    ]);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await initDb(url);
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 });
 

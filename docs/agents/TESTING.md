@@ -25,6 +25,8 @@ Tests live in `tests/`, mirroring the source tree, and are named `*.test.ts`:
 
 `tests/helpers.ts` has `freshDb()`, which points the app at a new throwaway SQLite file and returns an initialised client. Call it in `beforeAll`; each test file gets its own database because Vitest isolates files. Never test against `data/padel.db` or a remote database.
 
+Tests can import with the `@/` alias (project root), the same as the app, so route handlers load without mocking their imports.
+
 Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', ...)`; see `tests/lib/auth.test.ts`.
 
 ## What must be tested for each change
@@ -39,7 +41,7 @@ Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', 
 
 - Threshold: **70%** for lines, statements, functions and branches, set in `vitest.config.mts`. It is never lowered.
 - `npm run test:coverage` prints the report, writes `coverage/lcov.info`, and exits non-zero below the threshold.
-- Coverage is measured over the paths in `coverage.include`. It covers `lib/` now. When an area gets its first tests (for example `app/api/`), add it to `coverage.include` in the same pull request so the gate applies to it from then on. Do not remove paths from the list.
+- Coverage is measured over the paths in `coverage.include`. It covers `lib/` and `app/api/` now. When an area gets its first tests (for example `components/`), add it to `coverage.include` in the same pull request so the gate applies to it from then on. Do not remove paths from the list.
 
 ## CI
 

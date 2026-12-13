@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
+import { loginUrl } from '@/lib/redirect';
 import { getDb } from '@/lib/db';
 import MatchActions from '@/components/MatchActions';
 import { getMatchPlayerIds, listMatchesPage, parsePagination } from '@/lib/matches';
@@ -40,13 +41,13 @@ export default async function MatchHistoryPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const session = await getSession();
-  if (!session) redirect('/login?next=%2Fmatches');
-
   const { page: rawPage } = await searchParams;
   const parsed = parsePagination(typeof rawPage === 'string' ? rawPage : null, null);
   // An invalid ?page= in the address bar shows the first page instead of an error.
   const page = parsed.ok ? parsed.pagination.page : 1;
+
+  const session = await getSession();
+  if (!session) redirect(loginUrl(page > 1 ? `/matches?page=${page}` : '/matches'));
 
   const db = await getDb();
   const result = await listMatchesPage(db, { page, pageSize: PAGE_SIZE });

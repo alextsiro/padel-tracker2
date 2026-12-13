@@ -4,6 +4,8 @@
 
 const MAX_NEXT_LENGTH = 2048;
 
+const AUTH_PAGES = new Set(['/login', '/register']);
+
 // Any base works: it only lets URL() resolve a relative path so the result's
 // origin can be compared with it.
 const BASE = 'http://localhost';
@@ -16,7 +18,8 @@ const BASE = 'http://localhost';
  * `/` (absolute URLs, `javascript:`, relative paths), protocol-relative `//`,
  * any backslash (browsers treat `/\host` as `//host`), control characters and
  * whitespace (URL parsers drop tabs and newlines, so `/\t/host` would become
- * `//host`), and values longer than 2048 characters.
+ * `//host`), values longer than 2048 characters, and the login and register
+ * pages themselves (with any query or trailing slash).
  */
 export function safeNextPath(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -36,6 +39,8 @@ export function safeNextPath(value: unknown): string | null {
   const path = `${url.pathname}${url.search}${url.hash}`;
   // Normalisation such as `/./` or `/..` must not turn the path into `//host`.
   if (!path.startsWith('/') || path.startsWith('//')) return null;
+  // Sending a visitor who just signed in back to a sign-in form is no target.
+  if (AUTH_PAGES.has(url.pathname.replace(/\/+$/, ''))) return null;
   return path;
 }
 

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import PlayerCombobox, { type SelectedPlayer } from '@/components/PlayerCombobox';
+import { loginUrl } from '@/lib/redirect';
 
 type SlotKey = 'team1_player1' | 'team1_player2' | 'team2_player1' | 'team2_player2';
 
@@ -55,7 +56,7 @@ export default function MatchActions({ matchId, players: initialPlayers, team1Se
         body: body ? JSON.stringify(body) : undefined,
       });
       if (res.status === 401) {
-        router.push('/login');
+        router.push(loginUrl(`${window.location.pathname}${window.location.search}`));
         return false;
       }
       if (!res.ok) {

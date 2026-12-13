@@ -65,6 +65,27 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/.//evil.example')).toBeNull();
   });
 
+  it.each([
+    '/login',
+    '/login/',
+    '/login?next=%2Fplayers%2F3',
+    '/login#top',
+    '/register',
+    '/register//',
+    '/register?next=%2Fdashboard',
+    '/./login',
+    '/x/../register',
+  ])('rejects %j, which is the login or register page itself', value => {
+    expect(safeNextPath(value)).toBeNull();
+  });
+
+  it.each(['/login-help', '/logins', '/registered', '/players/login', '/login/extra'])(
+    'accepts %j, which only looks like an auth page',
+    value => {
+      expect(safeNextPath(value)).toBe(value);
+    },
+  );
+
   it('accepts a path of 2048 characters and rejects a longer one', () => {
     const max = `/${'a'.repeat(2047)}`;
     expect(safeNextPath(max)).toBe(max);
@@ -92,9 +113,16 @@ describe('loginUrl', () => {
     expect(safeNextPath(next)).toBe('/players/3');
   });
 
-  it('matches the literal used by the match history page', () => {
-    // app/matches/page.tsx redirects to this literal to keep that file's change to one line.
+  it('keeps the match history page number in next', () => {
     expect(loginUrl('/matches')).toBe('/login?next=%2Fmatches');
+    const url = loginUrl('/matches?page=2');
+    expect(url).toBe('/login?next=%2Fmatches%3Fpage%3D2');
+    expect(safeNextPath(new URL(url, 'http://localhost').searchParams.get('next'))).toBe('/matches?page=2');
+  });
+
+  it('ignores a next that points at the login or register page', () => {
+    expect(loginUrl('/login')).toBe('/login');
+    expect(loginUrl('/register?next=%2Fplayers%2F3')).toBe('/login');
   });
 
   it('falls back to the plain login page for an unsafe next', () => {

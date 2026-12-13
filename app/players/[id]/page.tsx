@@ -30,10 +30,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // matches. Malformed ids, unknown ids and the synthetic negative ids of legacy
 // name-only players all show 404.
 export default async function PlayerPage({ params }: Props) {
-  const session = await getSession();
-  if (!session) redirect(loginUrl(`/players/${(await params).id}`));
-
   const { id: rawId } = await params;
+  const session = await getSession();
+  if (!session) redirect(loginUrl(`/players/${rawId}`));
+
   const id = parsePlayerId(rawId);
   if (id === null) notFound();
 

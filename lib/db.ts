@@ -37,13 +37,14 @@ function ensureInit(): Promise<void> {
       // Migrate: drop legacy matches table if it has the old schema. Legacy
       // matches cannot be converted, so any match_players links go with them.
       // Errors propagate: a failed drop must not leave the old schema in place.
+      // IF EXISTS: another instance starting at the same time may have dropped it.
       if (
         (await tableExists(client, 'matches')) &&
         !(await columnExists(client, 'matches', 'team1_player1'))
       ) {
         const statements = (await tableExists(client, 'match_players'))
-          ? [`DELETE FROM match_players`, `DROP TABLE matches`]
-          : [`DROP TABLE matches`];
+          ? [`DELETE FROM match_players`, `DROP TABLE IF EXISTS matches`]
+          : [`DROP TABLE IF EXISTS matches`];
         await client.batch(statements, 'write');
       }
 
@@ -152,7 +153,15 @@ function ensureInit(): Promise<void> {
       } catch (err) {
         console.error('match_players backfill failed:', err);
       }
-    })();
+    })().catch((err: unknown) => {
+      // Do not cache the failure: the next getDb() call retries with a new
+      // client. Close this one so retries do not leak connections. No caller
+      // holds it, because getDb() only returns the client after init succeeds.
+      _initPromise = null;
+      if (_client === client) _client = null;
+      client.close();
+      throw err;
+    });
   }
   return _initPromise;
 }

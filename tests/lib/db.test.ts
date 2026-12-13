@@ -134,6 +134,7 @@ describe('getDb on an empty database', () => {
     expect(idx.rows.map((r) => String(r.name))).toEqual([
       'idx_match_players_match',
       'idx_match_players_user',
+      'idx_matches_client_id',
       'idx_users_username_key',
       'idx_users_username_nocase',
     ]);
@@ -576,6 +577,7 @@ describe('versioned migrations', () => {
   const ALL_VERSIONS = [
     [1, 'initial schema'],
     [2, 'username key'],
+    [3, 'match client id'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

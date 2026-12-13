@@ -57,7 +57,8 @@ describe('migration 002: username key', () => {
     await addV1User('  Ann   LEE ');
     await addV1User('bob', 1);
 
-    expect(await runMigrations(db, migrations)).toEqual([2]);
+    // Version 2 and every later migration run.
+    expect(await runMigrations(db, migrations)).toEqual(migrations.slice(1).map((m) => m.version));
 
     expect(await keys()).toEqual([
       ['Émile', 'émile'],

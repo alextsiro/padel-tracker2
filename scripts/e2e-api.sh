@@ -425,6 +425,64 @@ expect_status 400
 expect_body '"Invalid JSON body"'
 ok
 
+STEP='POST /api/matches with the same Idempotency-Key records one match'
+MATCH_JSON="{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":{\"userId\":$CARA_ID},\"team2_player2\":{\"userId\":$DANA_ID},\"team1_sets\":1,\"team2_sets\":1}"
+KEYED_URL="$BASE/api/matches"
+keyed_post() {
+  local out
+  out="$(curl -s -b "$COOKIE_JAR" -X POST -H 'Content-Type: application/json' -H "Idempotency-Key: $1" \
+    -d "$MATCH_JSON" -w '\n%{http_code}' --max-time 15 "$KEYED_URL")" || fail "POST /api/matches: no response (curl exit $?)"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
+request GET /api/matches
+TOTAL_BEFORE="$(json_get "j['total']")"
+keyed_post 'e2e-watch-1'
+expect_status 201
+KEYED_ID="$(json_get "j['matchId']")"
+keyed_post 'e2e-watch-1'
+expect_status 200
+expect_body '"Match already recorded"'
+[ "$(json_get "j['matchId']")" = "$KEYED_ID" ] || fail "retry returned another match than $KEYED_ID; body: $BODY"
+request POST /api/matches "${MATCH_JSON%\}},\"client_id\":\"e2e-watch-1\"}"
+expect_status 200
+[ "$(json_get "j['matchId']")" = "$KEYED_ID" ] || fail "client_id retry returned another match than $KEYED_ID; body: $BODY"
+request GET /api/matches
+[ "$(json_get "j['total']")" = "$((TOTAL_BEFORE + 1))" ] || fail "expected one new match; body: $BODY"
+keyed_post "$(printf 'k%.0s' $(seq 1 65))"
+expect_status 400
+expect_body '64 characters'
+ok
+
+STEP='GET /api/watch/summary returns a compact standing under 2 KB'
+request GET /api/watch/summary
+expect_status 200
+SUMMARY_BYTES="$(printf '%s' "$BODY" | wc -c | tr -d ' ')"
+[ "$SUMMARY_BYTES" -lt 2048 ] || fail "summary is $SUMMARY_BYTES bytes; body: $BODY"
+[ "$(json_get "sorted(j['me'].keys())")" = "['draws', 'losses', 'played', 'points', 'rank', 'wins']" ] \
+  || fail "unexpected me fields; body: $BODY"
+[ "$(json_get "j['me']['played']")" = '2' ] || fail "expected 2 matches played for Alex; body: $BODY"
+[ "$(json_get "len(j['top']) <= 10 and all(sorted(t.keys()) == ['name', 'points', 'rank'] for t in j['top'])")" = 'True' ] \
+  || fail "unexpected top list; body: $BODY"
+ok
+
+STEP='GET /api/watch/players lists frequent partners and opponents first'
+request GET /api/watch/players
+expect_status 200
+FIRST3="$(json_get "sorted(p['id'] for p in j['players'][:3])")"
+EXPECTED3="$(python3 -c "print(sorted([$BOB_ID, $CARA_ID, $DANA_ID]))")"
+[ "$FIRST3" = "$EXPECTED3" ] || fail "expected Bob, Cara and Dana first, got $FIRST3; body: $BODY"
+[ "$(json_get "len(j['players']) <= 20 and all(p['id'] != $ALEX_ID for p in j['players'])")" = 'True' ] \
+  || fail "unexpected player list; body: $BODY"
+ok
+
+STEP='watch endpoints return 401 without a session'
+for path in /api/watch/summary /api/watch/players; do
+  NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
+  [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for $path without a session, got $NOAUTH"
+done
+ok
+
 STEP='CORS preflight allows the configured origin'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

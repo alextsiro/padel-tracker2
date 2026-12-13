@@ -47,6 +47,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 - Migration 1 (`001_initial_schema.ts`) is the schema as it was before versioned migrations. It also upgrades databases created by older code. A database that already has that schema gets version 1 recorded without running it.
 - Migration 2 (`002_username_key.ts`) adds `users.username_key`: `legacyNameKey()` of the username (trimmed, inner whitespace collapsed, JavaScript `toLowerCase()`, which folds case for all of Unicode, unlike SQLite `LOWER()`). It fills the key for existing users in JavaScript and adds an index and a trigger that refuses a user inserted without a key. Every code path that inserts a user or changes a username must set `username_key` too. Player lookups, guest creation and the register uniqueness check match on this key and pick the lowest id when several users share it (existing data may hold case variants, so the key is not UNIQUE).
   - Once migration 2 has run, builds from before #81 cannot insert users: they do not set `username_key`, so the trigger rejects the insert and register and guest creation return 500. To roll back to such a build, first drop the trigger: `DROP TRIGGER IF EXISTS users_username_key_required;`. Rows that build inserts get no key, so lookups cannot find them; if you later move forward again, recreate the trigger and fill the missing keys (re-running migration 2's `up` does both, for example after `DELETE FROM schema_migrations WHERE version = 2`).
+- Migration 3 (`003_match_client_id.ts`) adds `matches.client_id`, the optional idempotency key of `POST /api/matches` (#95), and the unique index `idx_matches_client_id` on `(created_by, client_id)`, so a key can be used once per user. Matches without a key keep `NULL`, which never collides. `submitMatch()` in `lib/matches.ts` relies on the index: of two concurrent submissions with the same key, the second write fails on it and the first match is returned. `listMatchesPage()` lists its columns instead of `m.*` so the key stays out of `GET /api/matches`. Rolling back to a build from before #95 is safe: it ignores the column and inserts `NULL`.
 - To change the schema, add the next numbered file (for example `002_add_match_location.ts`) exporting a `Migration` with the next `version`, and append it to the list in `lib/migrations/index.ts`. Migrations are imported statically because the Next.js build bundles server code; the folder is never read at runtime.
 - Never edit, renumber or remove a migration that has been merged. A version is recorded only after its `up` succeeds, so write `up` so that it can run again after failing part way through.
 
@@ -55,13 +56,13 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`) |
-| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]` |
+| `app/api/` | Route handlers: `auth/*`, `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch) |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/players.ts` | Player lookup, guest creation, search |
-| `lib/stats.ts` | Leaderboard computation, player profiles and legacy match backfill |
+| `lib/stats.ts` | Leaderboard computation, player profiles, the watch summary and player list, and legacy match backfill |
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |

@@ -152,12 +152,15 @@ async function resolveSlots(db: Client, input: MatchInput): Promise<ResolvedSlot
  * create any new guests and write the match and its four player links in one
  * atomic write batch. Throws `MatchInputError` for bad players; any other
  * error is a database failure. Either way nothing is left behind: no match,
- * no links and no new guest.
+ * no links and no new guest. A `clientId` is stored with the match; when
+ * another match of `createdBy` already has it, the unique index
+ * idx_matches_client_id aborts the batch (see submitMatch()).
  */
 export async function recordMatch(
   db: Client,
   input: MatchInput,
-  createdBy: number
+  createdBy: number,
+  clientId: string | null = null
 ): Promise<RecordedMatch> {
   const { guestInserts, ids, names } = await resolveSlots(db, input);
 
@@ -173,9 +176,9 @@ export async function recordMatch(
     ...guestInserts,
     {
       sql: `INSERT INTO matches
-            (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
-            VALUES (${names.map((n) => n.sql).join(', ')}, ?, ?, ?)`,
-      args: [...names.flatMap((n) => n.args), input.team1Sets, input.team2Sets, createdBy],
+            (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, client_id)
+            VALUES (${names.map((n) => n.sql).join(', ')}, ?, ?, ?, ?)`,
+      args: [...names.flatMap((n) => n.args), input.team1Sets, input.team2Sets, createdBy, clientId],
     },
     ...SLOT_POSITIONS.map(({ team, position }, i) => ({
       sql: `INSERT INTO match_players (match_id, user_id, team, position)
@@ -195,6 +198,99 @@ export async function recordMatch(
     matchId: Number(matchResult.lastInsertRowid),
     players: playerRows.map((r) => ({ id: Number(r.id), username: String(r.username) })),
   };
+}
+
+export const MAX_CLIENT_ID_LENGTH = 64;
+
+export type ClientIdParse = { ok: true; clientId: string | null } | { ok: false; error: string };
+
+/**
+ * Read the optional idempotency key of a new match: the `Idempotency-Key`
+ * header or the `client_id` body field. Either may be given; when both are,
+ * they must be the same. A key is a string of 1 to MAX_CLIENT_ID_LENGTH
+ * characters (Unicode code points), compared exactly. No key at all is
+ * `clientId: null`, which records the match as before.
+ */
+export function parseClientId(header: string | null, body: unknown): ClientIdParse {
+  const b = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
+  const field = b.client_id;
+  if (field != null && typeof field !== 'string') {
+    return { ok: false, error: 'client_id must be a string' };
+  }
+  if (header !== null && field != null && header !== field) {
+    return { ok: false, error: 'Idempotency-Key and client_id must match' };
+  }
+  const key = header ?? (field as string | null | undefined) ?? null;
+  if (key === null) return { ok: true, clientId: null };
+  const length = [...key].length;
+  if (length < 1 || length > MAX_CLIENT_ID_LENGTH) {
+    return { ok: false, error: `Idempotency key must be 1 to ${MAX_CLIENT_ID_LENGTH} characters` };
+  }
+  return { ok: true, clientId: key };
+}
+
+/**
+ * The match `createdBy` recorded with idempotency key `clientId`, with its
+ * players in slot order, or null when there is none.
+ */
+export async function findMatchByClientId(
+  db: Client,
+  createdBy: number,
+  clientId: string
+): Promise<RecordedMatch | null> {
+  const { rows } = await db.execute({
+    sql: `SELECT m.id AS match_id, u.id, u.username
+          FROM matches m
+          LEFT JOIN match_players mp ON mp.match_id = m.id
+          LEFT JOIN users u ON u.id = mp.user_id
+          WHERE m.created_by = ? AND m.client_id = ?
+          ORDER BY mp.team, mp.position`,
+    args: [createdBy, clientId],
+  });
+  if (rows.length === 0) return null;
+  return {
+    matchId: Number(rows[0].match_id),
+    players: rows
+      .filter((r) => r.id !== null)
+      .map((r) => ({ id: Number(r.id), username: String(r.username) })),
+  };
+}
+
+export type SubmittedMatch = { match: RecordedMatch; created: boolean };
+
+/**
+ * Record a new match, at most once per idempotency key and user. Without a
+ * key (`clientId` null) this is recordMatch(). With one, a match that
+ * `createdBy` already recorded under the same key is returned unchanged with
+ * `created: false`, whatever the new input says, so a client can safely
+ * retry a submission whose response it never got. Keys of different users
+ * never clash.
+ *
+ * Two concurrent submissions with the same key can both miss the first
+ * lookup; the unique index on (created_by, client_id) then aborts the second
+ * write batch (rolling back its guests too), and the match the first one
+ * wrote is returned instead. Errors are thrown as by recordMatch().
+ */
+export async function submitMatch(
+  db: Client,
+  input: MatchInput,
+  createdBy: number,
+  clientId: string | null
+): Promise<SubmittedMatch> {
+  if (clientId === null) {
+    return { match: await recordMatch(db, input, createdBy), created: true };
+  }
+  const existing = await findMatchByClientId(db, createdBy, clientId);
+  if (existing) return { match: existing, created: false };
+  try {
+    return { match: await recordMatch(db, input, createdBy, clientId), created: true };
+  } catch (err) {
+    if (!(err instanceof MatchInputError)) {
+      const winner = await findMatchByClientId(db, createdBy, clientId);
+      if (winner) return { match: winner, created: false };
+    }
+    throw err;
+  }
 }
 
 /**
@@ -362,6 +458,14 @@ export async function getMatchPlayerIds(
   return byMatch;
 }
 
+/**
+ * The columns of a match row that the API returns, in table order. Listed
+ * rather than `m.*` so that internal columns such as client_id (the
+ * idempotency key) stay out of responses.
+ */
+const MATCH_COLUMNS = `m.id, m.team1_player1, m.team1_player2, m.team2_player1, m.team2_player2,
+       m.team1_sets, m.team2_sets, m.created_by, m.created_at`;
+
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 50;
 
@@ -421,7 +525,7 @@ export async function listMatchesPage(
       // Same join as the page query, so total always matches what paging shows.
       'SELECT COUNT(*) AS n FROM matches m JOIN users u ON m.created_by = u.id',
       {
-        sql: `SELECT m.*, u.username as recorded_by
+        sql: `SELECT ${MATCH_COLUMNS}, u.username as recorded_by
               FROM matches m
               JOIN users u ON m.created_by = u.id
               ORDER BY m.created_at DESC, m.id DESC

@@ -223,6 +223,23 @@ describe('POST /api/users', () => {
     expect(await long.json()).toEqual({ error: 'Player name must be at most 40 characters' });
   });
 
+  it.each(['\u200B\u200B', '\u2060\uFEFF\u200D', '\u200B A \u200B'])(
+    'returns 400 for a name without 2 visible characters (%j) (#91)',
+    async (username) => {
+      const res = await POST(authedPost({ username }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Player name must be at least 2 characters' });
+    }
+  );
+
+  it('still creates guests with non-ASCII names such as Zoë and ZOË Lee', async () => {
+    for (const username of ['Zoë', 'ZOË Lee']) {
+      const res = await POST(authedPost({ username }));
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({ username, is_guest: true, created: true });
+    }
+  });
+
   it.each(['not json', '{', ''])('returns 400 for a body that is not JSON (%j)', async (raw) => {
     const res = await POST(authedRawPost(raw));
     expect(res.status).toBe(400);

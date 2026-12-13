@@ -71,6 +71,53 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `public/app/` | Prebuilt Flutter web client served at `/app` |
 | `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, backup and restore |
 | `docs/agents/` | These reference files |
+| `garmin/` | Garmin Connect IQ watch app in Monkey C (see [Garmin watch app](#garmin-watch-app)) |
+
+## Garmin watch app
+
+The watch app is a Garmin Connect IQ **watch app** written in Monkey C, kept in `garmin/`. Code rules are in [GUIDELINES.md](GUIDELINES.md#garmin-watch-app) and test rules in [TESTING.md](TESTING.md#garmin-watch-app-tests).
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| `garmin/manifest.xml` | App id, type (`watch-app`), target devices, minimum API level, permissions (`Communications`) |
+| `garmin/monkey.jungle` | Build configuration: points the compiler at the manifest, `source/` and `resources/` |
+| `garmin/source/` | Monkey C source, one class per file. Logic classes are kept apart from `WatchUi` views and delegates |
+| `garmin/resources/` | Strings (`resources/strings`), launcher icon, layouts, `properties.xml` and `settings.xml` (the `serverUrl` setting) |
+| `garmin/tests/` | Run No Evil unit tests (`(:test)` functions) |
+
+The scaffold issue (#96) creates this layout and adds `garmin/README.md` with how to build and sideload the app on a developer machine.
+
+### Building and testing
+
+The Connect IQ SDK and simulator cannot be installed in the sprint environment, so agents cannot run `monkeyc` or the tests locally. Agents rely on the **Garmin watch app** CI job, which builds the app for every target device and runs the unit tests in the simulator. Push the branch, open the pull request and read that check's log. A pull request that touches `garmin/` is merged only when the **Garmin watch app** check is green; never merge it on the strength of a local review alone.
+
+### Target devices
+
+Default targets, used in `manifest.xml` and built in CI:
+
+- `fenix7`, `fenix7s`, `fenix7x`
+- `epix2`
+- `fr255`, `fr265`, `fr955`, `fr965`
+- `venu2`, `venu3`
+- Venu 4 (both case sizes)
+- `vivoactive5`
+
+Minimum Connect IQ API level: **4.0.0**.
+
+These device ids were written from memory. The scaffold issue (#96) confirms each one against the Connect IQ SDK's device list when it sets up CI and corrects this list if an id differs. The Venu 4 ids are deliberately not written here because they are unverified; #96 adds them. The repository owner can change the device list and the minimum API level; agents do not change them unless an issue asks for it.
+
+## Labels
+
+Every issue has one `agent:` role label and one or more `area:` labels.
+
+| Kind | Labels |
+|---|---|
+| Roles | `agent:backend`, `agent:frontend`, `agent:testing`, `agent:infra`, `agent:docs`, `agent:garmin` |
+| Areas | `area:auth`, `area:ci`, `area:db`, `area:flutter`, `area:garmin`, `area:matches`, `area:players`, `area:stats`, `area:ui` |
+
+`agent:garmin` and `area:garmin` are for work on the watch app in `garmin/`. Changes to the API that the watch uses stay `agent:backend`.
 
 ## Picking up an issue
 

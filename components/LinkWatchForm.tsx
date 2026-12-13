@@ -3,7 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { approveFailure, cleanLinkCode, isCompleteLinkCode, LINK_CODE_LENGTH, LINK_MESSAGES } from '@/lib/link-code';
+import {
+  approveFailure,
+  cleanLinkCode,
+  isCompleteLinkCode,
+  LINK_CODE_LENGTH,
+  LINK_MESSAGES,
+  linkCodeHint,
+} from '@/lib/link-code';
 import { loginUrl } from '@/lib/redirect';
 
 /** The code field and confirm button of the /link page. */
@@ -15,6 +22,7 @@ export default function LinkWatchForm() {
   const [linked, setLinked] = useState(false);
 
   const complete = isCompleteLinkCode(code);
+  const hint = linkCodeHint(code);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,9 +125,15 @@ export default function LinkWatchForm() {
             spellCheck={false}
             autoFocus
             placeholder="ABC234"
-            aria-invalid={error ? true : undefined}
+            aria-invalid={error || hint ? true : undefined}
+            aria-describedby={hint ? 'link-code-hint' : undefined}
             className="w-full px-4 py-4 bg-gray-800/50 border border-gray-700 rounded-lg text-white text-center text-3xl font-mono tracking-[0.4em] uppercase placeholder-gray-600 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition"
           />
+          {hint && (
+            <p id="link-code-hint" className="mt-2 text-sm text-amber-300">
+              {hint}
+            </p>
+          )}
         </div>
 
         <button

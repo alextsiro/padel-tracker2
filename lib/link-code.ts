@@ -21,6 +21,20 @@ export function isCompleteLinkCode(code: string): boolean {
   return code.length === LINK_CODE_LENGTH && [...code].every((c) => LINK_CODE_ALPHABET.includes(c));
 }
 
+/**
+ * A hint for a code that contains characters a pairing code never has (such
+ * as 0, O, 1 or I), so the user knows why the code cannot be confirmed.
+ * Returns null when every character so far can be part of a code.
+ */
+export function linkCodeHint(code: string): string | null {
+  const invalid = [...new Set([...code].filter((c) => !LINK_CODE_ALPHABET.includes(c)))];
+  if (invalid.length === 0) return null;
+  const quoted = invalid.map((c) => `"${c}"`);
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+  const verb = quoted.length === 1 ? 'is' : 'are';
+  return `${list} ${verb} not used in pairing codes (they never contain 0, O, 1 or I). Check the code on your watch.`;
+}
+
 /** What the page does with a failed `POST /api/device/approve`. */
 export type ApproveFailure = { kind: 'login' } | { kind: 'error'; message: string };
 

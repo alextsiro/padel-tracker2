@@ -3,6 +3,7 @@ import {
   approveFailure,
   cleanLinkCode,
   isCompleteLinkCode,
+  linkCodeHint,
   LINK_CODE_ALPHABET,
   LINK_CODE_LENGTH,
   LINK_MESSAGES,
@@ -56,6 +57,30 @@ describe('isCompleteLinkCode', () => {
     expect(isCompleteLinkCode('ABC230')).toBe(false);
     expect(isCompleteLinkCode('ABCDEO')).toBe(false);
     expect(isCompleteLinkCode('abc234')).toBe(false);
+  });
+});
+
+describe('linkCodeHint', () => {
+  it('is null for a valid full or partial code', () => {
+    expect(linkCodeHint('ABC234')).toBeNull();
+    expect(linkCodeHint('AB')).toBeNull();
+    expect(linkCodeHint('')).toBeNull();
+  });
+
+  it('names characters a code never contains', () => {
+    expect(linkCodeHint('ABC230')).toBe(
+      '"0" is not used in pairing codes (they never contain 0, O, 1 or I). Check the code on your watch.'
+    );
+  });
+
+  it('lists each invalid character once, in typed order', () => {
+    expect(linkCodeHint('O1OI23')).toBe(
+      '"O", "1" and "I" are not used in pairing codes (they never contain 0, O, 1 or I). Check the code on your watch.'
+    );
+  });
+
+  it('flags other symbols too', () => {
+    expect(linkCodeHint('AB#')).not.toBeNull();
   });
 });
 

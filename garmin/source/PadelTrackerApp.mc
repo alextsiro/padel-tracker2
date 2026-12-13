@@ -10,6 +10,6 @@ class PadelTrackerApp extends Application.AppBase {
     }
 
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        return [new MainMenu(), new MainMenuDelegate()];
+        return [new MainMenu(), new MainMenuDelegate()]  // deliberately broken (missing semicolon)
     }
 }

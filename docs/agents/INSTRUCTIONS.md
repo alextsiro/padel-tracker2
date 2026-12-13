@@ -35,7 +35,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `npm run test:coverage` | Tests with the 70% coverage gate |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
-| `npm run db:migrate` | Apply pending schema migrations to the configured database (`TURSO_DATABASE_URL`) and list the applied versions. The app also applies them on its first database call, so this is only needed to migrate ahead of a deploy |
+| `npm run db:migrate` | Apply pending schema migrations to the configured database (`TURSO_DATABASE_URL`) and list the applied versions. Like Next.js, it reads `.env.local` and `.env` (the `.env.development*` files too, or the `.env.production*` files instead when `NODE_ENV=production`); variables exported in the shell win. It prints the database URL it migrates, without credentials or query string. The app also applies them on its first database call, so this is only needed to migrate ahead of a deploy |
 | `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first). Starts `next start` on port 3456 (`E2E_PORT`) with a throwaway database (`E2E_DB_PATH`) and a random `JWT_SECRET` unless one is set; the server log goes to `$RUNNER_TEMP`, `$TMPDIR` or `/tmp` (`E2E_LOG_DIR`) |
 
 ## Database migrations

@@ -164,6 +164,15 @@ expect_status 400
 expect_body '"Invalid JSON body"'
 ok
 
+STEP='register and login reject a JSON body that is not an object with 400'
+request POST /api/auth/register 'null'
+expect_status 400
+expect_body '"Invalid JSON body"'
+request POST /api/auth/login 'null'
+expect_status 400
+expect_body '"Invalid JSON body"'
+ok
+
 STEP='session cookie authenticates /api/me'
 request GET /api/me
 expect_status 200

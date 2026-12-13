@@ -150,8 +150,9 @@ async function lookupPlayerByName(db: Client, username: string): Promise<PlayerL
 }
 
 /**
- * Resolve a player slot like `resolvePlayer()`, but without creating a guest:
- * an unknown name comes back as a `guest` to create later with
+ * Resolve a player slot without creating a guest. A valid `userId` wins;
+ * otherwise the name is matched case-insensitively, then by guest email. An
+ * unknown name comes back as a `guest` to create later with
  * `insertGuestStatement()`, for example inside the same write batch that uses it.
  */
 export async function lookupPlayer(
@@ -212,31 +213,6 @@ export function guestIdExpression(guest: NewGuest): { sql: string; args: string[
 export type PlayerInput =
   | { userId: number; username?: string }
   | { username: string; userId?: number };
-
-/** Resolve a player slot to a concrete user row. Prefers userId when valid. */
-export async function resolvePlayer(
-  db: Client,
-  input: PlayerInput | string | null | undefined
-): Promise<PlayerRef> {
-  if (input == null) {
-    throw new Error('Player is required');
-  }
-
-  if (typeof input === 'string') {
-    return findOrCreatePlayer(db, input);
-  }
-
-  if (typeof input.userId === 'number' && Number.isFinite(input.userId)) {
-    const byId = await findUserById(db, input.userId);
-    if (byId) return byId;
-  }
-
-  if (input.username) {
-    return findOrCreatePlayer(db, input.username);
-  }
-
-  throw new Error('Player must include userId or username');
-}
 
 /** Escape LIKE wildcards so the term matches literally (use with ESCAPE '\'). */
 function escapeLike(term: string): string {

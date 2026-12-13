@@ -228,6 +228,14 @@ describe('recordMatch', () => {
     ).catch((e) => e);
     expect(err).toBeInstanceOf(MatchInputError);
     expect(err.message).toBe('Player name must be at least 2 characters');
+    // A guest created for another slot could still be written after the
+    // rejection (e.g. a bcrypt hash finishing in the background), so keep
+    // checking for a while instead of counting once.
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      expect(await count('users')).toBe(users);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(await count('users')).toBe(users);
   });
 

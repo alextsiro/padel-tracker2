@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "data/**",
     "scripts/**",
+    // Prebuilt Flutter web bundle and generated coverage reports.
+    "public/app/**",
+    "coverage/**",
   ]),
 ]);
 

@@ -113,7 +113,7 @@ Use this to bring the data of an older installation (for example the `data/padel
    cp /path/to/old/data/padel.db ~/padel-migration/padel-import.db
    ```
 
-   If a `padel.db-wal` file sits next to the original, the app was not stopped cleanly. Start and stop the old app once, or run `sqlite3 /path/to/old/data/padel.db 'PRAGMA wal_checkpoint(TRUNCATE);'`, before copying, so the copy holds all the data.
+   If a `padel.db-wal` file sits next to the original, recent writes may still be in it rather than in `padel.db`. Before copying, fold them into the database file with `sqlite3 /path/to/old/data/padel.db 'PRAGMA wal_checkpoint(TRUNCATE);'`, or copy the `-wal` file together with the database (`padel.db-wal` to `padel-import.db-wal`), so the copy holds all the data.
 
 3. **Check the file and switch it to WAL mode.** Turso imports only SQLite files in WAL journal mode (needs the `sqlite3` command-line tool):
 
@@ -190,6 +190,7 @@ The test account and guest profiles stay in the database; there is no delete end
 Dump the whole database to an SQL file, outside the repository:
 
 ```bash
+mkdir -p ~/padel-backups && chmod 700 ~/padel-backups
 turso db shell <your-db-name> .dump > ~/padel-backups/padel-$(date +%Y%m%d).sql
 ```
 
@@ -224,8 +225,8 @@ Then:
 ## Rotating tokens
 
 ```bash
-turso db tokens create <your-db-name>        # new token
-turso db tokens invalidate <your-db-name>    # revokes ALL existing tokens of the database
+turso db tokens invalidate <your-db-name>    # 1. revokes ALL existing tokens of the database
+turso db tokens create <your-db-name>        # 2. new token, valid because it is created afterwards
 ```
 
-Create the new token, put it in the hosting platform, then invalidate the old ones and redeploy straight away; the running app keeps failing until it has the new token. Check `turso db tokens --help` for the exact subcommands in your CLI version.
+Run them in this order: `invalidate` revokes every token that exists when it runs, including one you created just before it. Then put the new token in `TURSO_AUTH_TOKEN` on the hosting platform and redeploy or restart the app straight away. Expect a short outage: from the `invalidate` until the app runs with the new token, its database calls fail. Check `turso db tokens --help` for the exact subcommands in your CLI version.

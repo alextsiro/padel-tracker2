@@ -5,6 +5,9 @@ import { dirname } from 'path';
 // folder, so a fresh clone fails until `data/` exists. These helpers find the
 // local path in a database URL and create its folder before the client opens.
 
+/** Database used when `TURSO_DATABASE_URL` is not set. */
+export const DEFAULT_DATABASE_URL = 'file:./data/padel.db';
+
 /**
  * Returns the filesystem path of a local `file:` database URL, or null for
  * remote URLs (`libsql:`, `https:`, ...) and in-memory databases.

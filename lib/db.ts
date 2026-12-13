@@ -1,6 +1,6 @@
 ﻿import { createClient, type Client } from '@libsql/client';
 import { backfillMatchPlayers } from './stats';
-import { ensureLocalDbDir } from './db-path';
+import { DEFAULT_DATABASE_URL, ensureLocalDbDir } from './db-path';
 import { migrations, runMigrations } from './migrations';
 
 let _client: Client | null = null;
@@ -8,7 +8,7 @@ let _initPromise: Promise<void> | null = null;
 
 function getClient(): Client {
   if (!_client) {
-    const url = process.env.TURSO_DATABASE_URL ?? 'file:./data/padel.db';
+    const url = process.env.TURSO_DATABASE_URL ?? DEFAULT_DATABASE_URL;
     ensureLocalDbDir(url);
     _client = createClient({
       url,

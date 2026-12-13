@@ -2,7 +2,8 @@
 // a running server; proxy.ts wires them to the request.
 
 export const CORS_ALLOW_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
-export const CORS_ALLOW_HEADERS = 'Content-Type, Authorization';
+// Idempotency-Key: optional retry key of POST /api/matches (#95, #113).
+export const CORS_ALLOW_HEADERS = 'Content-Type, Authorization, Idempotency-Key';
 
 /** Normalises an origin string (scheme://host[:port]); returns null when invalid. */
 export function normalizeOrigin(value: string): string | null {

@@ -148,6 +148,22 @@ describe('withAuth', () => {
     expect(await res.json()).toEqual({ id: 7 });
   });
 
+  it('returns a 500 JSON error when the production secret is missing', async () => {
+    const token = await signToken(user);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('JWT_SECRET', undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const req = new NextRequest('http://test/api/me', {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const res = await withAuth(req, handler);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Internal server error' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it('accepts the auth cookie', async () => {
     const req = new NextRequest('http://test/api/me', {
       headers: { cookie: `auth_token=${await signToken(user)}` },

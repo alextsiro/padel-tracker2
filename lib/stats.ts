@@ -87,12 +87,7 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
   }
 
   // Legacy fallback: matches with no match_players rows
-  const { rows: orphanMatches } = await db.execute(`
-    SELECT m.id, m.team1_player1, m.team1_player2, m.team2_player1, m.team2_player2,
-           m.team1_sets, m.team2_sets
-    FROM matches m
-    WHERE NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.id)
-  `);
+  const orphanMatches = await unlinkedMatches(db);
 
   // Legacy rows are keyed by legacyNameKey(name): the trimmed, whitespace-
   // collapsed name, lowercased with JavaScript toLowerCase() (Unicode case
@@ -106,12 +101,7 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
   const userByKey = orphanMatches.length > 0 ? await usersByLegacyKey(db) : new Map<string, PlayerRef>();
 
   for (const m of orphanMatches) {
-    const slots: { name: string; team: number }[] = [
-      { name: String(m.team1_player1), team: 1 },
-      { name: String(m.team1_player2), team: 1 },
-      { name: String(m.team2_player1), team: 2 },
-      { name: String(m.team2_player2), team: 2 },
-    ];
+    const slots = legacySlots(m);
     // A match counts at most once per distinct name key (#61). When a
     // name fills more than one slot, the first slot in the order above wins:
     // team 1 before team 2, so a name on both teams counts for team 1. This is
@@ -120,7 +110,7 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
     // the same before and after a backfill.
     const counted = new Set<string>();
     for (const slot of slots) {
-      const key = legacyNameKey(slot.name);
+      const key = slot.key;
       if (counted.has(key)) continue;
       counted.add(key);
       const user = userByKey.get(key);
@@ -149,8 +139,8 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
         };
         legacy.set(key, s);
       }
-      const forSets = slot.team === 1 ? Number(m.team1_sets) : Number(m.team2_sets);
-      const againstSets = slot.team === 1 ? Number(m.team2_sets) : Number(m.team1_sets);
+      const forSets = slot.team === 1 ? m.team1_sets : m.team2_sets;
+      const againstSets = slot.team === 1 ? m.team2_sets : m.team1_sets;
       s.setsFor += forSets;
       s.setsAgainst += againstSets;
       if (forSets > againstSets) s.wins++;
@@ -195,6 +185,53 @@ export async function computeLeaderboard(db: Client): Promise<LeaderboardEntry[]
         b.sets_for - a.sets_for ||
         a.player_name.localeCompare(b.player_name)
     );
+}
+
+type UnlinkedMatch = {
+  id: number;
+  created_at: string;
+  team1_player1: string;
+  team1_player2: string;
+  team2_player1: string;
+  team2_player2: string;
+  team1_sets: number;
+  team2_sets: number;
+};
+
+/** Legacy matches with no match_players rows, which count by their names. */
+async function unlinkedMatches(db: Client): Promise<UnlinkedMatch[]> {
+  const { rows } = await db.execute(`
+    SELECT m.id, m.created_at, m.team1_player1, m.team1_player2, m.team2_player1, m.team2_player2,
+           m.team1_sets, m.team2_sets
+    FROM matches m
+    WHERE NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = m.id)
+  `);
+  return rows.map((r) => ({
+    id: Number(r.id),
+    created_at: String(r.created_at),
+    team1_player1: String(r.team1_player1),
+    team1_player2: String(r.team1_player2),
+    team2_player1: String(r.team2_player1),
+    team2_player2: String(r.team2_player2),
+    team1_sets: Number(r.team1_sets),
+    team2_sets: Number(r.team2_sets),
+  }));
+}
+
+type LegacySlot = { name: string; key: string; team: number };
+
+/**
+ * The four name slots of a legacy match in the order the fallback and the
+ * backfill walk them: team 1 player 1 and 2, then team 2 player 1 and 2. The
+ * teammate of slot i is slot i ^ 1.
+ */
+function legacySlots(m: UnlinkedMatch): LegacySlot[] {
+  return [
+    { name: m.team1_player1, team: 1 },
+    { name: m.team1_player2, team: 1 },
+    { name: m.team2_player1, team: 2 },
+    { name: m.team2_player2, team: 2 },
+  ].map((slot) => ({ ...slot, key: legacyNameKey(slot.name) }));
 }
 
 /** Every user by legacyNameKey(username); when several share a key, the lowest id wins. */
@@ -371,6 +408,56 @@ function resultFor(forSets: number, againstSets: number): 'win' | 'draw' | 'loss
 }
 
 /**
+ * The unlinked legacy matches that computeLeaderboard() counts for this user,
+ * as profile matches. A slot counts for the user that owns its
+ * legacyNameKey() (the lowest id per key, see usersByLegacyKey), and only the
+ * first slot with a key counts, so the team is the first slot's team.
+ */
+async function legacyProfileMatches(
+  db: Client,
+  userId: number,
+  leaderboard: LeaderboardEntry[]
+): Promise<ProfileMatch[]> {
+  const orphanMatches = await unlinkedMatches(db);
+  if (orphanMatches.length === 0) return [];
+  const userByKey = await usersByLegacyKey(db);
+  // Legacy names without a user, by key, with their synthetic leaderboard id.
+  // A legacy entry's player_name is a normalised spelling of its key.
+  const legacyByKey = new Map<string, { user_id: number; username: string }>();
+  for (const e of leaderboard) {
+    if (e.user_id < 0) legacyByKey.set(legacyNameKey(e.player_name), { user_id: e.user_id, username: e.player_name });
+  }
+
+  const result: ProfileMatch[] = [];
+  for (const m of orphanMatches) {
+    const slots = legacySlots(m);
+    const index = slots.findIndex((slot) => userByKey.get(slot.key)?.id === userId);
+    if (index === -1) continue;
+    const me = slots[index];
+    const mate = slots[index ^ 1];
+    let partner: ProfileMatch['partner'] = null;
+    if (mate.key !== me.key) {
+      const user = userByKey.get(mate.key);
+      partner = user ? { user_id: user.id, username: user.username } : (legacyByKey.get(mate.key) ?? null);
+    }
+    result.push({
+      match_id: m.id,
+      created_at: m.created_at,
+      team: me.team,
+      team1_player1: m.team1_player1,
+      team1_player2: m.team1_player2,
+      team2_player1: m.team2_player1,
+      team2_player2: m.team2_player2,
+      team1_sets: m.team1_sets,
+      team2_sets: m.team2_sets,
+      result: me.team === 1 ? resultFor(m.team1_sets, m.team2_sets) : resultFor(m.team2_sets, m.team1_sets),
+      partner,
+    });
+  }
+  return result;
+}
+
+/**
  * One player's record, recent matches and per-partner results, or null when
  * no user has this id. Only users (positive ids) have profiles: the synthetic
  * negative ids of legacy name-only players change when the set of legacy
@@ -378,8 +465,13 @@ function resultFor(forSets: number, againstSets: number): 'win' | 'draw' | 'loss
  *
  * The record is the player's own leaderboard entry, so the two always agree;
  * a player with no matches gets an all-zero entry. Matches and partners come
- * from match_players links, the same matches the leaderboard counts for a
- * user. Never selects email or password.
+ * from the same matches the leaderboard counts for the user: their
+ * match_players links, plus the unlinked legacy matches that the leaderboard
+ * fallback counts for them by legacyNameKey() (#86). In such a match the
+ * player's team is that of the first slot with their key, as in the
+ * fallback, and the partner is the other name on that team: the user that
+ * owns its key, else the legacy name with its leaderboard (synthetic,
+ * negative) id. Never selects email or password.
  */
 export async function getPlayerProfile(db: Client, userId: number): Promise<PlayerProfile | null> {
   if (!Number.isSafeInteger(userId) || userId <= 0) return null;
@@ -427,7 +519,7 @@ export async function getPlayerProfile(db: Client, userId: number): Promise<Play
     args: [player.id],
   });
 
-  const matches: ProfileMatch[] = rows.map((r) => {
+  const linkedMatches: ProfileMatch[] = rows.map((r) => {
     const team = Number(r.team);
     const t1 = Number(r.team1_sets);
     const t2 = Number(r.team2_sets);
@@ -448,6 +540,10 @@ export async function getPlayerProfile(db: Client, userId: number): Promise<Play
           : { user_id: Number(r.partner_id), username: String(r.partner_name) },
     };
   });
+
+  const matches = [...linkedMatches, ...(await legacyProfileMatches(db, player.id, leaderboard))].sort(
+    (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.match_id - a.match_id)
+  );
 
   const byPartner = new Map<number, PartnerStats>();
   for (const m of matches) {

@@ -193,3 +193,106 @@ describe('getPlayerProfile', () => {
     expect(json).not.toMatch(/email|password|reg@test\.com|secret-hash/);
   });
 });
+
+describe('getPlayerProfile with unlinked legacy matches (#86)', () => {
+  // Every legacy match here names "X" or "Y", which the player name rules
+  // reject (shorter than 2 characters), so the backfill leaves it unlinked
+  // and the leaderboard counts it through the legacy fallback.
+  beforeAll(async () => {
+    await linked(['Lea', 'Mo', 'LeaX1', 'LeaX2'], [2, 0]);
+  });
+
+  async function expectConsistent(userId: number) {
+    const entry = (await computeLeaderboard(db)).find((e) => e.user_id === userId);
+    const profile = await getPlayerProfile(db, userId);
+    expect(profile?.stats).toEqual(entry);
+    expect(profile?.recent_matches).toHaveLength(Math.min(entry!.matches_played, PROFILE_RECENT_MATCHES));
+    // With no more matches than the profile lists, the results add up too.
+    if (entry!.matches_played > PROFILE_RECENT_MATCHES) return profile!;
+    const results = profile!.recent_matches.map((m) => m.result);
+    expect(results.filter((r) => r === 'win')).toHaveLength(entry!.wins);
+    expect(results.filter((r) => r === 'draw')).toHaveLength(entry!.draws);
+    expect(results.filter((r) => r === 'loss')).toHaveLength(entry!.losses);
+    return profile!;
+  }
+
+  it('lists an unlinked match and counts its partner by name key', async () => {
+    const legacyId = await insertMatch(db, ['  LEA', 'mo ', 'X', 'Y'], [0, 2], ids.Reg);
+    expect(await backfillMatchPlayers(db)).toBe(0);
+    const profile = await expectConsistent(ids.Lea);
+    expect(profile.stats.matches_played).toBe(2);
+    expect(profile.recent_matches[0]).toEqual({
+      match_id: legacyId,
+      created_at: expect.any(String),
+      team: 1,
+      team1_player1: '  LEA',
+      team1_player2: 'mo ',
+      team2_player1: 'X',
+      team2_player2: 'Y',
+      team1_sets: 0,
+      team2_sets: 2,
+      result: 'loss',
+      partner: { user_id: ids.Mo, username: 'Mo' },
+    });
+    expect(profile.partners).toEqual([
+      { user_id: ids.Mo, username: 'Mo', matches_played: 2, wins: 1, draws: 0, losses: 1, win_percentage: 50 },
+    ]);
+    // The partner's profile agrees too.
+    const mo = await expectConsistent(ids.Mo);
+    expect(mo.partners).toEqual([
+      { user_id: ids.Lea, username: 'Lea', matches_played: 2, wins: 1, draws: 0, losses: 1, win_percentage: 50 },
+    ]);
+  });
+
+  it('gives a partner without a user the legacy name and its leaderboard id', async () => {
+    await insertMatch(db, ['X', 'Y', 'Nobody Here', 'lea'], [1, 1], ids.Reg);
+    const profile = await expectConsistent(ids.Lea);
+    const nobody = (await computeLeaderboard(db)).find((e) => e.player_name === 'Nobody Here');
+    expect(nobody?.user_id).toBeLessThan(0);
+    expect(profile.recent_matches[0]).toMatchObject({
+      team: 2,
+      result: 'draw',
+      partner: { user_id: nobody!.user_id, username: 'Nobody Here' },
+    });
+    expect(profile.partners).toContainEqual({
+      user_id: nobody!.user_id,
+      username: 'Nobody Here',
+      matches_played: 1,
+      wins: 0,
+      draws: 1,
+      losses: 0,
+      win_percentage: 0,
+    });
+  });
+
+  it('counts a repeated name once, on the first slot\'s team, with no partner', async () => {
+    await insertMatch(db, ['Lea', 'LEA', 'X', 'Y'], [3, 0], ids.Reg);
+    let profile = await expectConsistent(ids.Lea);
+    expect(profile.recent_matches[0]).toMatchObject({ team: 1, result: 'win', partner: null });
+
+    // On both teams, the player counts for team 1 with the team 1 partner.
+    await insertMatch(db, ['Mo', 'Lea', 'X', 'lea'], [0, 1], ids.Reg);
+    profile = await expectConsistent(ids.Lea);
+    expect(profile.recent_matches[0]).toMatchObject({
+      team: 1,
+      result: 'loss',
+      partner: { user_id: ids.Mo, username: 'Mo' },
+    });
+  });
+
+  it('leaves legacy matches to the lowest id when users share a name key', async () => {
+    const res = await db.execute(`INSERT INTO users (username, username_key, email, password) VALUES ('lea', 'lea', 'lea@test.com', 'x')`);
+    const later = Number(res.lastInsertRowid);
+    expect((await computeLeaderboard(db)).find((e) => e.user_id === later)).toBeUndefined();
+    const profile = await getPlayerProfile(db, later);
+    expect(profile?.stats.matches_played).toBe(0);
+    expect(profile?.recent_matches).toEqual([]);
+    expect(profile?.partners).toEqual([]);
+    await expectConsistent(ids.Lea);
+  });
+
+  it('agrees with the leaderboard for every user', async () => {
+    const users = (await computeLeaderboard(db)).filter((e) => e.user_id > 0);
+    for (const entry of users) await expectConsistent(entry.user_id);
+  });
+});

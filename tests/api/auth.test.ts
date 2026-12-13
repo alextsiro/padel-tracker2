@@ -318,6 +318,9 @@ describe('POST /api/auth/register', () => {
     ['\u200B\u200B', 'zwsp'],
     ['\u200C\u200D\u2060', 'joiners'],
     [' \u200B A \u200B ', 'one-visible'],
+    ['\u{1F600}', 'one-emoji'],
+    ['e\u0301', 'nfd-accent'],
+    ['\u2800\u2800', 'braille-blank'],
   ])('rejects a username without 2 visible characters (%j) (#91)', async (username, tag) => {
     const email = `invisible-${tag}@test.com`;
     const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
@@ -332,6 +335,21 @@ describe('POST /api/auth/register', () => {
     );
     expect(res.status).toBe(201);
     expect((await userRow('zoe.diaeresis@test.com')).username).toBe('Zoë');
+  });
+
+  it('counts username length in graphemes (#108)', async () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    for (const [username, tag] of [['\u674E\u660E', 'cjk'], [family.repeat(40), 'family40']]) {
+      const email = `grapheme-${tag}@test.com`;
+      const res = await register(post('/api/auth/register', { username, email, password: 'secret1' }));
+      expect(res.status).toBe(201);
+      expect((await userRow(email)).username).toBe(username);
+    }
+    const res = await register(
+      post('/api/auth/register', { username: family.repeat(41), email: 'grapheme-family41@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Username must be at most 40 characters' });
   });
 
   it('accepts usernames of exactly 2 and 40 characters', async () => {

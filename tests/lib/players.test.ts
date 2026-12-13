@@ -10,6 +10,7 @@ import {
   insertGuestStatement,
   legacyNameKey,
   lookupPlayer,
+  graphemeCount,
   nameLengthError,
   normalizeUsername,
   searchUsers,
@@ -65,6 +66,47 @@ describe('name helpers', () => {
     expect(nameLengthError('Zoë', 'Player name')).toBeNull();
     expect(nameLengthError('ZOË Lee', 'Player name')).toBeNull();
     expect(nameLengthError('Zoe\u0308', 'Player name')).toBeNull();
+  });
+
+  it('counts the minimum in visible graphemes, not UTF-16 code units (#108)', () => {
+    for (const name of [
+      '\u{1F600}', // one emoji, two code units
+      'e\u0301', // é in NFD form
+      '\u00E9', // é in NFC form
+      '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', // family emoji (ZWJ sequence)
+      '\u{1F1EC}\u{1F1F7}', // flag: two regional indicators
+      '\u2800\u2800', // braille pattern blank
+      '\u2800 \u2800',
+      'A\u2800',
+      '\u0600', // one prepended concatenation mark
+    ]) {
+      expect(nameLengthError(normalizeUsername(name), 'Username')).toBe(
+        'Username must be at least 2 characters'
+      );
+    }
+    expect(nameLengthError('\u674E\u660E', 'Player name')).toBeNull(); // 李明
+    expect(nameLengthError('\u{1F600}\u{1F600}', 'Player name')).toBeNull();
+    expect(nameLengthError('ZOE\u0308 Lee', 'Player name')).toBeNull();
+  });
+
+  it('counts prepended concatenation marks as visible (#108)', () => {
+    const marks = ['\u0600', '\u0605', '\u06DD', '\u070F', '\u0890', '\u08E2', '\u{110BD}', '\u{110CD}'];
+    for (const mark of marks) {
+      expect(visibleName(`${mark} `)).toBe(mark);
+    }
+    expect(nameLengthError('\u0600 \u0601', 'Player name')).toBeNull();
+    expect(nameLengthError('\u06DD\u0661 \u06DD\u0662', 'Player name')).toBeNull();
+    expect(visibleName('\u200B\u2060\uFEFF\u00AD')).toBe('');
+  });
+
+  it('counts the maximum in visible graphemes (#108)', () => {
+    const emoji = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    expect(nameLengthError(emoji.repeat(40), 'Username')).toBeNull();
+    expect(nameLengthError(emoji.repeat(41), 'Username')).toBe('Username must be at most 40 characters');
+    expect(nameLengthError('e\u0301'.repeat(40), 'Username')).toBeNull();
+    expect(nameLengthError('e\u0301'.repeat(41), 'Username')).toBe('Username must be at most 40 characters');
+    expect(nameLengthError('\u674E'.repeat(40), 'Username')).toBeNull();
+    expect(graphemeCount('Zoe\u0308')).toBe(3);
   });
 
   it('measures the visible name without changing the stored name or key', () => {

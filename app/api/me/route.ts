@@ -7,6 +7,13 @@ export async function GET(req: NextRequest) {
     (bearer?.startsWith('Bearer ') ? bearer.slice(7) : undefined) ??
     req.cookies.get('auth_token')?.value;
   if (!token) return NextResponse.json({ user: null });
-  const user = await verifyToken(token);
+  let user;
+  try {
+    user = await verifyToken(token);
+  } catch (error) {
+    // Server misconfiguration (e.g. JWT_SECRET missing in production).
+    console.error(error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
   return NextResponse.json({ user: user ? { userId: user.userId, username: user.username, email: user.email } : null });
 }

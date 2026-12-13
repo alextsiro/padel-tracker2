@@ -194,6 +194,81 @@ describe('POST /api/auth/login', () => {
     expect(cookie?.httpOnly).toBe(true);
   });
 
+  it('matches the email case-insensitively (registered mixed case, login lower case)', async () => {
+    const reg = await register(
+      post('/api/auth/register', { username: 'SofiaCase', email: 'Sofia@Test.com', password: 'password1' })
+    );
+    expect(reg.status).toBe(201);
+    const { userId } = await reg.json();
+
+    const res = await login(post('/api/auth/login', { email: 'sofia@test.com', password: 'password1' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ message: 'Logged in', userId, username: 'SofiaCase', email: 'Sofia@Test.com' });
+    expect(await verifyToken(body.token)).toMatchObject({ userId, email: 'Sofia@Test.com' });
+    expect(res.cookies.get('auth_token')?.value).toBe(body.token);
+  });
+
+  it('matches the email case-insensitively (registered lower case, login mixed case)', async () => {
+    const res = await login(post('/api/auth/login', { email: 'LENA@Test.com', password: 'password1' }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ message: 'Logged in', username: 'Lena', email: 'lena@test.com' });
+    expect(res.cookies.get('auth_token')?.value).toBe(body.token);
+  });
+
+  describe('with legacy rows whose emails differ only by case', () => {
+    let olderId: number;
+    let newerId: number;
+
+    beforeAll(async () => {
+      const older = await db.execute({
+        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
+        args: ['DupOlder', 'Dup@test.com', await bcrypt.hash('older-pass', 4)],
+      });
+      const newer = await db.execute({
+        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
+        args: ['DupNewer', 'dup@test.com', await bcrypt.hash('newer-pass', 4)],
+      });
+      olderId = Number(older.lastInsertRowid);
+      newerId = Number(newer.lastInsertRowid);
+    });
+
+    it('prefers the row with the exact spelling', async () => {
+      const res = await login(post('/api/auth/login', { email: 'dup@test.com', password: 'newer-pass' }));
+      expect(res.status).toBe(200);
+      expect((await res.json()).userId).toBe(newerId);
+
+      const res2 = await login(post('/api/auth/login', { email: 'Dup@test.com', password: 'older-pass' }));
+      expect(res2.status).toBe(200);
+      expect((await res2.json()).userId).toBe(olderId);
+    });
+
+    it('falls back to the oldest row when no spelling matches exactly', async () => {
+      const res = await login(post('/api/auth/login', { email: 'DUP@TEST.COM', password: 'older-pass' }));
+      expect(res.status).toBe(200);
+      expect((await res.json()).userId).toBe(olderId);
+
+      const res2 = await login(post('/api/auth/login', { email: 'DUP@TEST.COM', password: 'newer-pass' }));
+      expect(res2.status).toBe(401);
+      expect(await res2.json()).toEqual({ error: 'Invalid email or password' });
+    });
+
+    it('prefers a full account over a guest profile when no spelling matches exactly', async () => {
+      await db.execute({
+        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 1)`,
+        args: ['MixGuest', 'Mix@test.com', await bcrypt.hash('mix-pass', 4)],
+      });
+      const full = await db.execute({
+        sql: `INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)`,
+        args: ['MixFull', 'mix@test.com', await bcrypt.hash('mix-pass', 4)],
+      });
+      const res = await login(post('/api/auth/login', { email: 'MIX@test.com', password: 'mix-pass' }));
+      expect(res.status).toBe(200);
+      expect((await res.json()).userId).toBe(Number(full.lastInsertRowid));
+    });
+  });
+
   it('rejects a wrong password with 401', async () => {
     const res = await login(post('/api/auth/login', { email: 'lena@test.com', password: 'wrong-pass' }));
     expect(res.status).toBe(401);

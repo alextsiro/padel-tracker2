@@ -1,0 +1,74 @@
+import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
+import { getDb } from '@/lib/db';
+import { signToken } from '@/lib/auth';
+
+export async function POST(req: NextRequest) {
+  try {
+    const { username, email, password } = await req.json();
+
+    if (!username || !email || !password) {
+      return NextResponse.json({ error: 'All fields are required' }, { status: 400 });
+    }
+
+    if (password.length < 6) {
+      return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+    }
+
+    const db = await getDb();
+
+    const emailTaken = await db.execute({
+      sql: `SELECT id FROM users WHERE LOWER(email) = LOWER(?)`,
+      args: [email],
+    });
+    if (emailTaken.rows.length > 0) {
+      return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
+    }
+
+    const usernameTaken = await db.execute({
+      sql: `SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE LOWER(username) = LOWER(?)`,
+      args: [username],
+    });
+
+    const guestToClaim =
+      usernameTaken.rows.length > 0 && Number(usernameTaken.rows[0].is_guest) === 1
+        ? Number(usernameTaken.rows[0].id)
+        : null;
+
+    if (usernameTaken.rows.length > 0 && guestToClaim == null) {
+      return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+    let userId: number;
+
+    if (guestToClaim != null) {
+      userId = guestToClaim;
+      await db.execute({
+        sql: `UPDATE users SET username = ?, email = ?, password = ?, is_guest = 0 WHERE id = ?`,
+        args: [username, email, hashedPassword, userId],
+      });
+    } else {
+      const result = await db.execute({
+        sql: 'INSERT INTO users (username, email, password, is_guest) VALUES (?, ?, ?, 0)',
+        args: [username, email, hashedPassword],
+      });
+      userId = Number(result.lastInsertRowid);
+    }
+
+    const token = await signToken({ userId, username, email });
+
+    const response = NextResponse.json({ message: 'Account created successfully', username, userId, email, token }, { status: 201 });
+    response.cookies.set('auth_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 60 * 60 * 24 * 7,
+      path: '/',
+    });
+    return response;
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}

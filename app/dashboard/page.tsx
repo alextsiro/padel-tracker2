@@ -49,7 +49,7 @@ export default async function DashboardPage() {
         <h1 className="text-4xl font-bold text-white">
           {getTimeGreeting()}, <span className="text-green-400">{session.username}</span>! 🎾
         </h1>
-        <p className="text-gray-300 mt-2 text-lg">Let's make some memories on the court today</p>
+        <p className="text-gray-300 mt-2 text-lg">Let&apos;s make some memories on the court today</p>
       </div>
 
       {/* Stats Grid */}
@@ -142,8 +142,9 @@ export default async function DashboardPage() {
               const team2Won = match.team2_sets > match.team1_sets;
               const draw = match.team1_sets === match.team2_sets;
               const matchDate = new Date(match.created_at);
-              const isToday = matchDate.toDateString() === new Date().toDateString();
-              const isYesterday = matchDate.toDateString() === new Date(Date.now() - 86400000).toDateString();
+              const now = new Date();
+              const isToday = matchDate.toDateString() === now.toDateString();
+              const isYesterday = matchDate.toDateString() === new Date(now.getTime() - 86400000).toDateString();
 
               let dateLabel = matchDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
               if (isToday) dateLabel = 'Today';
@@ -199,7 +200,7 @@ export default async function DashboardPage() {
       {recentMatches.length > 0 && (
         <div className="bg-gradient-to-r from-yellow-600/20 to-orange-600/20 border border-yellow-600/30 rounded-xl p-6 text-center">
           <p className="text-gray-300">
-            ⚡ You've recorded <span className="font-bold text-yellow-400">{totalMatches}</span> matches! Keep the momentum going.
+            ⚡ You&apos;ve recorded <span className="font-bold text-yellow-400">{totalMatches}</span> matches! Keep the momentum going.
           </p>
           <Link
             href="/matches/new"

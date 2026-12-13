@@ -113,7 +113,7 @@ export default function RegisterPage() {
                 className="w-full px-4 py-3 bg-gray-800/50 border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition"
                 placeholder="you@example.com"
               />
-              <p className="text-xs text-gray-500 mt-1">We'll never share your email</p>
+              <p className="text-xs text-gray-500 mt-1">We&apos;ll never share your email</p>
             </div>
 
             {/* Password Field with Strength Meter */}
@@ -186,7 +186,7 @@ export default function RegisterPage() {
                   {form.password === form.confirm ? (
                     <span className="text-green-400">✓ Passwords match</span>
                   ) : (
-                    <span className="text-red-400">✗ Passwords don't match</span>
+                    <span className="text-red-400">✗ Passwords don&apos;t match</span>
                   )}
                 </p>
               )}

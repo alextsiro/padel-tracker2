@@ -57,6 +57,18 @@ export default async function PlayerPage({ params }: Props) {
     { label: 'Points', value: stats.points, className: 'text-green-400' },
   ];
 
+  // Users link to their profile. Legacy name-only partners (from unlinked
+  // legacy matches) have synthetic negative ids that are not lasting
+  // references, so they have no profile and are shown as text.
+  const partnerName = (p: { user_id: number; username: string }, className: string, hover: string) =>
+    p.user_id > 0 ? (
+      <Link href={`/players/${p.user_id}`} className={`${className} ${hover}`}>
+        {p.username}
+      </Link>
+    ) : (
+      <span className={className}>{p.username}</span>
+    );
+
   const resultStyle = {
     win: 'text-green-400',
     draw: 'text-yellow-400',
@@ -91,9 +103,7 @@ export default async function PlayerPage({ params }: Props) {
             {topPartner && (
               <p className="text-gray-300">
                 Most frequent partner:{' '}
-                <Link href={`/players/${topPartner.user_id}`} className="font-semibold text-green-400 hover:underline">
-                  {topPartner.username}
-                </Link>{' '}
+                {partnerName(topPartner, 'font-semibold text-green-400', 'hover:underline')}{' '}
                 ({topPartner.matches_played} {topPartner.matches_played === 1 ? 'match' : 'matches'})
               </p>
             )}
@@ -113,9 +123,7 @@ export default async function PlayerPage({ params }: Props) {
                   {partners.map((p) => (
                     <tr key={p.user_id} className="border-t border-gray-800">
                       <td className="px-4 py-3">
-                        <Link href={`/players/${p.user_id}`} className="font-semibold text-white hover:text-green-400">
-                          {p.username}
-                        </Link>
+                        {partnerName(p, 'font-semibold text-white', 'hover:text-green-400')}
                       </td>
                       <td className="px-3 py-3 text-center text-gray-300">{p.matches_played}</td>
                       <td className="px-3 py-3 text-center text-green-400">{p.wins}</td>

@@ -115,6 +115,27 @@ describe('GET /api/players/[id]', () => {
     expect(await res.json()).toEqual({ error: 'Player not found' });
   });
 
+  it('lists an unlinked legacy match that the record counts (#86)', async () => {
+    // "X" is too short for the player name rules, so a backfill would leave
+    // this match unlinked; the leaderboard counts it for Alex by name.
+    const legacyId = await insertMatch(db, [' alex ', 'Bob', 'X', 'Eve'], [1, 2], ids.Alex);
+    const res = await authed(String(ids.Alex));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.stats).toEqual((await computeLeaderboard(db)).find((e) => e.user_id === ids.Alex));
+    expect(body.stats).toMatchObject({ matches_played: 2, wins: 1, losses: 1 });
+    expect(body.recent_matches).toHaveLength(2);
+    expect(body.recent_matches[0]).toMatchObject({
+      match_id: legacyId,
+      team: 1,
+      result: 'loss',
+      partner: { user_id: ids.Bob, username: 'Bob' },
+    });
+    expect(body.partners).toEqual([
+      { user_id: ids.Bob, username: 'Bob', matches_played: 2, wins: 1, draws: 0, losses: 1, win_percentage: 50 },
+    ]);
+  });
+
   it.each(['abc', '0', '1.5', '01', '-'])('returns 400 for the invalid id %j', async (id) => {
     const res = await authed(id);
     expect(res.status).toBe(400);

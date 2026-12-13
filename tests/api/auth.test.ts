@@ -131,6 +131,17 @@ describe('POST /api/auth/register', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
+  it.each(['null', '"x"', '42', '[]'])(
+    'returns 400 for a JSON body that is not an object (%s)',
+    async (raw) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await register(post('/api/auth/register', raw));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+      expect(errorSpy).not.toHaveBeenCalled();
+    }
+  );
+
   it('returns 500 without creating an account when the production secret is missing', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('JWT_SECRET', undefined);
@@ -307,6 +318,17 @@ describe('POST /api/auth/login', () => {
     expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
     expect(errorSpy).not.toHaveBeenCalled();
   });
+
+  it.each(['null', '"x"', '42', '[]'])(
+    'returns 400 for a JSON body that is not an object (%s)',
+    async (raw) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await login(post('/api/auth/login', raw));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Invalid JSON body' });
+      expect(errorSpy).not.toHaveBeenCalled();
+    }
+  );
 
   it('still returns 500 for an unexpected server error', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

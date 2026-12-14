@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.System;
 
 // Handles every action on the match screen: a point for either team, undo,
 // end and discard. Saves the match with MatchStore after every change, so an
@@ -11,9 +12,14 @@ class MatchController {
     // True once the user ended the match early with "End match".
     private var _ended as Boolean;
 
+    // System.getTimer() when the match ended on this screen (match point or
+    // End match), or null when it is not over or was over when resumed.
+    private var _overAt as Number or Null;
+
     function initialize(padelMatch as PadelMatch, ended as Boolean) {
         match = padelMatch;
         _ended = ended;
+        _overAt = null;
     }
 
     // Starts a new match with the chosen options and saves it, replacing any
@@ -33,6 +39,12 @@ class MatchController {
         return new MatchController(stored, MatchStore.isEnded());
     }
 
+    // True when a match is stored, so starting a new one must ask before
+    // it is thrown away.
+    static function hasStoredMatch() as Boolean {
+        return MatchStore.load() != null;
+    }
+
     // Records a point for the team (MatchTeam.US or MatchTeam.THEM) and
     // returns what it changed (a MatchEvent). Nothing changes once the match
     // is over.
@@ -47,6 +59,7 @@ class MatchController {
         }
         save();
         if (match.isFinished()) {
+            _overAt = System.getTimer();
             return MatchEvent.MATCH;
         }
         if (match.sets(0) + match.sets(1) != setsBefore) {
@@ -81,6 +94,7 @@ class MatchController {
             return false;
         }
         _ended = true;
+        _overAt = System.getTimer();
         save();
         return true;
     }
@@ -88,6 +102,23 @@ class MatchController {
     // Throws the match away.
     function discard() as Void {
         MatchStore.clear();
+    }
+
+    // Leaves the match screen without changing the match: it stays stored
+    // and is offered again (resume prompt, or New match).
+    function leave() as Void {
+        save();
+    }
+
+    // True when "Save" on the result screen may act at `now`
+    // (System.getTimer()): the match is over and it did not end in the last
+    // MatchTiming.RESULT_GUARD_MS.
+    function canFinish(now as Number) as Boolean {
+        if (!isOver()) {
+            return false;
+        }
+        var overAt = _overAt;
+        return overAt == null || now - overAt >= MatchTiming.RESULT_GUARD_MS;
     }
 
     // Placeholder for "Save" on the result screen until the submit flow

@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.Test;
 
 // Run No Evil tests for MatchController (garmin/source/match/MatchController.mc).
@@ -220,6 +221,84 @@ function matchControllerResumesNothingWhenStorageIsEmpty(logger as Test.Logger) 
     MatchStore.clear();
     Test.assert(MatchController.resume() == null);
     Test.assert(!MatchStore.isEnded());
+    saved.restore();
+    return true;
+}
+
+// #142: a tap right after the match point must not save the match.
+(:test)
+function matchControllerIgnoresSaveRightAfterTheMatchPoint(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    Test.assert(!controller.canFinish(System.getTimer()));
+    Test.assertEqual(matchControllerPoints(controller, MatchTeam.US, 24), MatchEvent.MATCH);
+    var now = System.getTimer();
+    Test.assert(!controller.canFinish(now));
+    Test.assert(!controller.canFinish(now + MatchTiming.RESULT_GUARD_MS / 2));
+    // The match is still stored: nothing was saved or cleared.
+    Test.assert(MatchController.hasStoredMatch());
+    Test.assert(controller.canFinish(now + MatchTiming.RESULT_GUARD_MS));
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerIgnoresSaveRightAfterEndMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.THEM);
+    Test.assert(controller.endMatch());
+    var now = System.getTimer();
+    Test.assert(!controller.canFinish(now));
+    Test.assert(controller.canFinish(now + MatchTiming.RESULT_GUARD_MS));
+    // Back to scoring: nothing to save until it ends again.
+    controller.undo();
+    Test.assert(!controller.canFinish(now + MatchTiming.RESULT_GUARD_MS));
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerAllowsSaveAtOnceForAResumedResult(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    matchControllerPoints(controller, MatchTeam.US, 24);
+    var resumed = MatchController.resume() as MatchController;
+    Test.assert(resumed.canFinish(System.getTimer()));
+    saved.restore();
+    return true;
+}
+
+// #142: New match with a stored match asks first.
+(:test)
+function matchControllerReportsAStoredMatchBeforeANewOne(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    MatchStore.clear();
+    Test.assert(!MatchController.hasStoredMatch());
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.US);
+    Test.assert(MatchController.hasStoredMatch());
+    // Asking does not change the stored match.
+    Test.assertEqual((MatchStore.load() as PadelMatch).pointCount(), 1);
+    controller.discard();
+    Test.assert(!MatchController.hasStoredMatch());
+    saved.restore();
+    return true;
+}
+
+// #142: Leave keeps the match resumable.
+(:test)
+function matchControllerLeaveKeepsTheMatchResumable(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.US);
+    controller.pointFor(MatchTeam.US);
+    controller.endMatch();
+    controller.leave();
+    Test.assert(MatchController.hasStoredMatch());
+    var resumed = MatchController.resume() as MatchController;
+    Test.assertEqual(resumed.match.pointCount(), 2);
+    Test.assert(resumed.isEndedEarly());
     saved.restore();
     return true;
 }

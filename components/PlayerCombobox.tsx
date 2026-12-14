@@ -106,9 +106,8 @@ export default function PlayerCombobox({
     setOpen(false);
   };
 
-  const selectCreate = () => {
-    if (!newName) return;
-    onChange({ id: null, username: newName });
+  const selectCreate = (name: string) => {
+    onChange({ id: null, username: name });
     setDraft(null);
     setOpen(false);
   };
@@ -127,7 +126,7 @@ export default function PlayerCombobox({
       key: 'create',
       label: `Create "${newName}"`,
       sub: 'New player',
-      action: selectCreate,
+      action: () => selectCreate(newName),
     });
   }
 

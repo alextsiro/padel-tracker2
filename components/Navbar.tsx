@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { handleMenuKey } from '@/lib/menu-keys';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -14,6 +15,7 @@ export default function Navbar() {
   const [menuOpenOn, setMenuOpenOn] = useState<string | null>(null);
   const menuOpen = menuOpenOn !== null && menuOpenOn === pathname;
   const closeMenu = () => setMenuOpenOn(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     fetch('/api/me')
@@ -23,8 +25,10 @@ export default function Navbar() {
 
   useEffect(() => {
     if (!menuOpen) return;
+    // Escape closes the menu and returns focus to the Menu button, so focus
+    // is not lost to <body> when the focused menu link is removed.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpenOn(null);
+      handleMenuKey(e.key, () => setMenuOpenOn(null), menuButtonRef.current);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -45,6 +49,10 @@ export default function Navbar() {
         : 'text-gray-300 hover:text-white hover:bg-gray-800'
     }`;
 
+  // Logged-out links sit in the top bar at every width, so they get narrower
+  // padding on phones to fit a 360px screen next to the logo.
+  const guestLinkClass = (path: string) => linkClass(path).replace('px-3', 'px-2 sm:px-3');
+
   // The same links as the desktop row, stacked full width in the phone menu.
   const menuLinkClass = (path: string) => `block ${linkClass(path)}`;
 
@@ -58,12 +66,13 @@ export default function Navbar() {
   return (
     <nav className="border-b border-gray-800 bg-gray-900/80 backdrop-blur-sm sticky top-0 z-50">
       <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2 font-bold text-xl text-white">
-          <span className="text-3xl">🎾</span>
-          <span>Padel Tracker</span>
+        {/* Below sm the logo and gaps shrink so the logged-out links fit a 360px screen. */}
+        <Link href="/" className="min-w-0 flex items-center gap-1.5 sm:gap-2 font-bold text-lg sm:text-xl text-white">
+          <span className="text-2xl sm:text-3xl">🎾</span>
+          <span className="leading-tight">Padel Tracker</span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="shrink-0 flex items-center gap-1 sm:gap-2">
           {!loading && (
             <>
               {user ? (
@@ -86,6 +95,7 @@ export default function Navbar() {
                     </div>
                   </div>
                   <button
+                    ref={menuButtonRef}
                     type="button"
                     onClick={() => setMenuOpenOn(menuOpen ? null : pathname)}
                     aria-expanded={menuOpen}
@@ -99,11 +109,11 @@ export default function Navbar() {
                 </>
               ) : (
                 <>
-                  <Link href="/scoreboard" className={linkClass('/scoreboard')}>Scoreboard</Link>
-                  <Link href="/login" className={linkClass('/login')}>Login</Link>
+                  <Link href="/scoreboard" className={guestLinkClass('/scoreboard')}>Scoreboard</Link>
+                  <Link href="/login" className={guestLinkClass('/login')}>Login</Link>
                   <Link
                     href="/register"
-                    className="px-4 py-2 rounded-lg text-sm font-medium bg-green-600 hover:bg-green-500 text-white transition-colors"
+                    className="px-3 sm:px-4 py-2 rounded-lg whitespace-nowrap text-sm font-medium bg-green-600 hover:bg-green-500 text-white transition-colors"
                   >
                     Sign Up
                   </Link>

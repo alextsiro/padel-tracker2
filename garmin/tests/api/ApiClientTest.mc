@@ -22,18 +22,26 @@ function apiClientSendsNoAuthorizationWithoutAToken(logger as Test.Logger) as Bo
 function apiClientClearsTheTokenOn401(logger as Test.Logger) as Boolean {
     var saved = new StoredSession();
     var cache = new StoredSummaryCache();
+    var sync = new StoredSyncData();
+    sync.clear();
     TokenStore.save("test-token", "ana");
     var summary = SummaryFixtures.summary();
     summary.savedAt = 1000;
     SummaryCache.save(summary, "ana");
+    PlayerCache.save([new WatchPlayer(2, "Bea")] as Array<WatchPlayer>, "ana");
+    MatchQueue.put(SyncFixtures.entry("k1"));
     var counter = new CallCounter();
     var client = new ApiClient("https://padel.example.com", counter.method(:onCall));
     var result = client.handleResponse(401, {"error" => "Unauthorized"});
     Test.assertEqual(result.status, ApiStatus.UNAUTHORIZED);
     Test.assert(!TokenStore.isPaired());
     Test.assertEqual(counter.calls, 1);
-    // The cached stats of the account go with the token.
+    // The caches of the account go with the token (Session.forget())...
     Test.assert(SummaryCache.load("ana") == null);
+    Test.assertEqual(PlayerCache.load("ana").size(), 0);
+    // ...but the unsent matches are kept.
+    Test.assertEqual(MatchQueue.count(), 1);
+    sync.restore();
     cache.restore();
     saved.restore();
     return true;

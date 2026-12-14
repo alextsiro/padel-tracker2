@@ -3,7 +3,8 @@ import Toybox.WatchUi;
 
 // Handles a selection in the main menu. "New match" opens the match setup
 // (or asks first when a match is stored),
-// "Link watch" opens the pairing screen and "Unlink" forgets the token;
+// "Link watch" opens the pairing screen and "Unlink" forgets the account
+// (Session.forget());
 // Leaderboard and My stats open their screens, and "Sync (n)" the list of
 // matches waiting to be sent. The back button returns to
 // the menu.
@@ -23,9 +24,7 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         }
         if (item.getId() == :account) {
             if (TokenStore.isPaired()) {
-                TokenStore.clear();
-                SummaryCache.clear();
-                PlayerCache.clear();
+                Session.forget();
                 _menu.refresh();
             } else {
                 new LinkWatchScreen(_menu.method(:refresh)).open();

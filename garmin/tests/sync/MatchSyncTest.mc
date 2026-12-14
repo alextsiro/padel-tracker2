@@ -143,19 +143,24 @@ function matchSyncRetriesServerErrorsLater(logger as Test.Logger) as Boolean {
 function matchSyncKeepsTheMatchOn401(logger as Test.Logger) as Boolean {
     var session = new StoredSession();
     var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
     data.clear();
     TokenStore.save("test-token", "ana");
     MatchQueue.put(SyncFixtures.entry("k1"));
     var client = new FakeMatchClient();
+    PlayerCache.save([new WatchPlayer(2, "Bea")] as Array<WatchPlayer>, "ana");
     client.respondWith(401, {"error" => "Unauthorized"});
     var counter = new CallCounter();
     var sync = new MatchSync(client, counter.method(:onCall));
     sync.start();
     Test.assert(!TokenStore.isPaired());
+    // The cached player list of that account goes with the token.
+    Test.assertEqual(PlayerCache.load("ana").size(), 0);
     Test.assertEqual(MatchQueue.count(), 1);
     Test.assertEqual(sync.outcome(), SyncState.OUTCOME_UNLINKED);
     // Only the redraw for "sending": the view is dropped on a 401.
     Test.assertEqual(counter.calls, 1);
+    summary.restore();
     data.restore();
     session.restore();
     return true;
@@ -222,13 +227,20 @@ function matchSyncStopsAfterCancel(logger as Test.Logger) as Boolean {
     sync.start();
     Test.assertEqual(counter.calls, 1);
     sync.cancel();
-    // The late answer still updates the queue, but k2 is not sent and the
-    // view is not redrawn.
-    sync.onSubmitResponse(new ApiResult(201, {"matchId" => 9}));
+    // The late answer is dropped by the client: k1 stays queued (it is sent
+    // again later with the same key), k2 is not sent and the view is not
+    // redrawn.
+    client.onResponse(201, {"matchId" => 9});
     Test.assertEqual(client.paths.size(), 1);
-    Test.assert(MatchQueue.find("k1") == null);
+    Test.assert(MatchQueue.find("k1") != null);
     Test.assert(MatchQueue.find("k2") != null);
     Test.assertEqual(counter.calls, 1);
+    // A later run sends both, k1 with its first key.
+    client.respondWith(200, {"message" => "Match already recorded", "matchId" => 9});
+    client.respondWith(201, {"message" => "Match recorded", "matchId" => 10});
+    sync.start();
+    Test.assert("k1".equals(client.keys[1] as String));
+    Test.assertEqual(MatchQueue.count(), 0);
     data.restore();
     session.restore();
     return true;
@@ -253,6 +265,14 @@ function playerListLoaderCachesTheList(logger as Test.Logger) as Boolean {
     TokenStore.clear();
     Test.assert(!new PlayerListLoader(client).start());
     Test.assert(!new PlayerListLoader(null).start());
+    // A cancelled request does not update the cache.
+    TokenStore.save("test-token", "ana");
+    PlayerCache.clear();
+    var loader = new PlayerListLoader(client);
+    Test.assert(loader.start());
+    loader.cancel();
+    client.onResponse(200, {"players" => [{"id" => 2, "name" => "Bea"}]});
+    Test.assertEqual(PlayerCache.load("ana").size(), 0);
     data.restore();
     session.restore();
     return true;

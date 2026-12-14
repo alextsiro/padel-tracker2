@@ -26,9 +26,10 @@ module SyncScreens {
     // `controller` is the match being saved, or null when correcting a
     // queued match. Refreshes the cached player list meanwhile.
     function showLineup(entry as QueuedMatch, controller as MatchController or Null) as Void {
-        new PlayerListLoader(client(null)).start();
+        var loader = new PlayerListLoader(client(null));
+        loader.start();
         var menu = new LineupMenu(entry.lineup);
-        WatchUi.switchToView(menu, new LineupDelegate(menu, entry, controller), WatchUi.SLIDE_LEFT);
+        WatchUi.switchToView(menu, new LineupDelegate(menu, entry, controller, loader), WatchUi.SLIDE_LEFT);
     }
 
     // Replaces the current screen with the sync screen, which sends the

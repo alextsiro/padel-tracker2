@@ -10,12 +10,16 @@ class LineupDelegate extends WatchUi.Menu2InputDelegate {
     private var _menu as LineupMenu;
     private var _entry as QueuedMatch;
     private var _controller as MatchController or Null;
+    // Refreshes the cached player list; cancelled when this screen closes.
+    private var _loader as PlayerListLoader;
 
-    function initialize(menu as LineupMenu, entry as QueuedMatch, controller as MatchController or Null) {
+    function initialize(menu as LineupMenu, entry as QueuedMatch, controller as MatchController or Null,
+            loader as PlayerListLoader) {
         Menu2InputDelegate.initialize();
         _menu = menu;
         _entry = entry;
         _controller = controller;
+        _loader = loader;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -24,6 +28,7 @@ class LineupDelegate extends WatchUi.Menu2InputDelegate {
             if (!_entry.lineup.isComplete()) {
                 return;
             }
+            _loader.cancel();
             _entry.retry();
             MatchQueue.put(_entry);
             var controller = _controller;
@@ -42,6 +47,7 @@ class LineupDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onBack() as Void {
+        _loader.cancel();
         var controller = _controller;
         if (controller != null) {
             MatchScreens.replaceWith(controller);

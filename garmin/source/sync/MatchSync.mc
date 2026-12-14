@@ -104,12 +104,19 @@ class MatchSync {
     }
 
     // The screen closes: drop the `onChange` callback, which points back at
-    // the view (Monkey C counts references and cannot free cycles), and send
-    // nothing more. An answer still on its way updates the queue.
+    // the view (Monkey C counts references and cannot free cycles), cancel
+    // the request in flight (so a late 401 does not open Link watch over
+    // another screen) and send nothing more. A match whose answer is dropped
+    // stays queued and is sent again later with the same key, so the server
+    // still records it once.
     function cancel() as Void {
         _onChange = null;
         _cancelled = true;
         _keys = [] as Array<String>;
+        var client = _client;
+        if (client != null) {
+            client.cancel();
+        }
     }
 
     // True for an answer that sending the same match again cannot fix.

@@ -38,7 +38,7 @@ class Lineup {
     }
 
     // The positions for storage: a player's data, or null.
-    function toData() as Array {
+    function toData() as Array<Dictionary or Null> {
         var data = [] as Array<Dictionary or Null>;
         for (var i = 0; i < _players.size(); i++) {
             var player = _players[i];

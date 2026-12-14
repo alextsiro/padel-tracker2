@@ -4,7 +4,8 @@ import Toybox.Lang;
 // and GETs, and answers them at once with the queued responses, without
 // touching the network. Like the real client it applies the 401 rule
 // (clears the token) before the callback. A request without a queued
-// response gets no answer (it stays "in flight").
+// response stays "in flight": the test answers it with onResponse, as
+// Communications would.
 (:test)
 class FakeMatchClient extends ApiClient {
 
@@ -44,6 +45,7 @@ class FakeMatchClient extends ApiClient {
 
     private function answer(callback as Method) as Void {
         if (_codes.size() == 0) {
+            _callback = callback;
             return;
         }
         var code = _codes[0];

@@ -5,8 +5,8 @@ import Toybox.Lang;
 // POST requests to the `serverUrl` setting, adds the stored device token as
 // `Authorization: Bearer <token>`, and hands the callback an ApiResult.
 //
-// On a 401 it clears the stored token and the cached stats summary of that
-// account, and calls the `onUnauthorized` handler (screens pass one that
+// On a 401 it clears the stored token, the cached stats summary and the
+// cached player list of that account, and calls the `onUnauthorized` handler (screens pass one that
 // returns to the Link watch screen).
 //
 // One request at a time per client: a new request replaces the callback of
@@ -96,6 +96,7 @@ class ApiClient {
         if (result.status == ApiStatus.UNAUTHORIZED) {
             TokenStore.clear();
             SummaryCache.clear();
+            PlayerCache.clear();
             var handler = _onUnauthorized;
             if (handler != null) {
                 handler.invoke();

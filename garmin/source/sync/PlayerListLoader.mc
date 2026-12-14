@@ -23,6 +23,16 @@ class PlayerListLoader {
         return true;
     }
 
+    // The Players screen closes: cancel the request, so a late answer (or
+    // 401) does not reach a screen that is gone.
+    function cancel() as Void {
+        var client = _client;
+        _client = null;
+        if (client != null) {
+            client.cancel();
+        }
+    }
+
     function onPlayersResponse(result as ApiResult) as Void {
         // The request holds this loader; drop the client so nothing is kept.
         _client = null;

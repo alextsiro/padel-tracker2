@@ -371,7 +371,7 @@ function matchControllerReplacesTheStoredMatchOnlyOnStart(logger as Test.Logger)
     Test.assertEqual(resumed.match.pointCount(), 0);
     Test.assert(!resumed.isOver());
     // ... and the new match has its own idempotency key (#100).
-    Test.assert(!resumed.key.equals(old.key));
+    Test.assert(!resumed.key.equals(previous.key));
     saved.restore();
     return true;
 }

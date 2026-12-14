@@ -48,9 +48,11 @@ function summaryCacheIgnoresUnreadableValues(logger as Test.Logger) as Boolean {
     var saved = new StoredSummaryCache();
     Application.Storage.setValue(StatsKeys.CACHE_KEY, "garbage");
     Test.assert(SummaryCache.load("ana") == null);
-    Application.Storage.setValue(StatsKeys.CACHE_KEY, {"user" => "ana", "at" => "soon", "summary" => {}} as Application.Storage.ValueType);
+    var badTime = {"user" => "ana", "at" => "soon", "summary" => {}} as Dictionary;
+    Application.Storage.setValue(StatsKeys.CACHE_KEY, badTime as Application.Storage.ValueType);
     Test.assert(SummaryCache.load("ana") == null);
-    Application.Storage.setValue(StatsKeys.CACHE_KEY, {"user" => "ana", "at" => 5, "summary" => {}} as Application.Storage.ValueType);
+    var badSummary = {"user" => "ana", "at" => 5, "summary" => {}} as Dictionary;
+    Application.Storage.setValue(StatsKeys.CACHE_KEY, badSummary as Application.Storage.ValueType);
     Test.assert(SummaryCache.load("ana") == null);
     saved.restore();
     return true;

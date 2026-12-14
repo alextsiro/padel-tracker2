@@ -848,6 +848,12 @@ describe('guest names that differ only in punctuation or spacing (#62)', () => {
   // because they share its guest email guest+<ownerId>+<slug>@players.local.
   const variants = ['Ann-Lee', 'ann  lee', 'ANN_LEE', ' Ann.Lee ', 'ann--lee!'];
 
+  // #181: each test starts with no guests, so it passes alone (-t) and in any
+  // order. The file-level beforeEach has already removed the links to them.
+  beforeEach(async () => {
+    await db.execute('DELETE FROM users WHERE is_guest = 1');
+  });
+
   async function annLeeGuests(): Promise<{ id: number; username: string; owner: number; email: string }[]> {
     const { rows } = await db.execute(
       `SELECT id, username, guest_owner_id, email FROM users
@@ -897,7 +903,14 @@ describe('guest names that differ only in punctuation or spacing (#62)', () => {
   });
 
   it('keeps the same names recorded by another account a separate guest', async () => {
+    const first = await recordMatch(db, input({ team2_player2: { username: 'Ann Lee' } }), ids.Alex);
     const [alexGuest] = await annLeeGuests();
+    expect(alexGuest).toEqual({
+      id: first.players[3].id,
+      username: 'Ann Lee',
+      owner: ids.Alex,
+      email: `guest+${ids.Alex}+ann-lee@players.local`,
+    });
     const cara = input({ team1_player1: { userId: ids.Cara }, team2_player1: { userId: ids.Alex } });
 
     const viaWatch = await recordMatch(db, { ...cara, team2_player2: 'Ann-Lee' }, ids.Cara);

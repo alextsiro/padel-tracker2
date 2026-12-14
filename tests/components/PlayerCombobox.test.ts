@@ -162,6 +162,14 @@ describe('PlayerCombobox', () => {
       expect(listItems()).toEqual(['Type a name (2–40 characters) to create a player']);
     });
 
+    it('treats a field of only spaces as empty', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(200, { users: [] }));
+      await render({ id: null, username: '   ' });
+      await focusInput();
+      expect(requestedUrl()).toBe('/api/users?limit=15');
+      expect(listItems()).toEqual(['Type a name (2–40 characters) to create a player']);
+    });
+
     it.each([
       ['an error status', () => Promise.resolve(jsonResponse(500, { error: 'x' }))],
       ['a network error', () => Promise.reject(new TypeError('offline'))],
@@ -275,6 +283,17 @@ describe('PlayerCombobox', () => {
       await mouse(document.body, 'mousedown');
       expect(listbox()).toBeNull();
       expect(input().getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('keeps a typed new name when the user clicks elsewhere', async () => {
+      fetchMock.mockResolvedValue(jsonResponse(200, { users: [] }));
+      await render();
+      await type(input(), 'Sam');
+      await mouse(document.body, 'mousedown');
+      expect(listbox()).toBeNull();
+      expect(onChange).toHaveBeenLastCalledWith({ id: null, username: 'Sam' });
+      expect(input().value).toBe('Sam');
+      expect(view.container.textContent).toContain('new');
     });
   });
 });

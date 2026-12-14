@@ -10,6 +10,7 @@ class PadelTrackerApp extends Application.AppBase {
     }
 
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        return [new MainMenu(), new MainMenuDelegate()];
+        var menu = new MainMenu();
+        return [menu, new MainMenuDelegate(menu)];
     }
 }

@@ -1,0 +1,180 @@
+import Toybox.Lang;
+import Toybox.Test;
+
+(:test)
+function pairingFlowNeedsAServer(logger as Test.Logger) as Boolean {
+    var flow = new PairingFlow();
+    Test.assertEqual(flow.state, PairingState.IDLE);
+    Test.assert(!flow.start(null));
+    Test.assertEqual(flow.state, PairingState.NO_SERVER);
+    Test.assert(!flow.isActive());
+    return true;
+}
+
+(:test)
+function pairingFlowRequestsACode(logger as Test.Logger) as Boolean {
+    var flow = new PairingFlow();
+    Test.assert(flow.start("https://padel.example.com"));
+    Test.assertEqual(flow.state, PairingState.REQUESTING_CODE);
+    Test.assert(flow.isActive());
+    Test.assert(flow.tokenRequestBody() == null);
+    return true;
+}
+
+(:test)
+function pairingFlowShowsTheCodeAndPollsAtTheInterval(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assert("ABC234".equals(flow.userCode));
+    Test.assert("ABC-234".equals(flow.displayCode()));
+    Test.assert("/link".equals(flow.verificationPath));
+    Test.assertEqual(flow.intervalSeconds, 7);
+    Test.assertEqual(flow.pollDelayMs(), 7000);
+    var body = flow.tokenRequestBody();
+    Test.assert(body != null);
+    Test.assert("secret-device-code".equals((body as Dictionary).get("device_code")));
+    return true;
+}
+
+(:test)
+function pairingFlowUsesDefaultsForAMissingIntervalOrPath(logger as Test.Logger) as Boolean {
+    var flow = new PairingFlow();
+    flow.start("https://padel.example.com");
+    flow.onCodeResponse(new ApiResult(200, {"device_code" => "d", "user_code" => "XYZ", "interval" => 0}));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assertEqual(flow.intervalSeconds, 5);
+    Test.assert("/link".equals(flow.verificationPath));
+    // A code that is not 6 characters is shown as it is.
+    Test.assert("XYZ".equals(flow.displayCode()));
+    return true;
+}
+
+(:test)
+function pairingFlowReportsNoConnectionForTheCode(logger as Test.Logger) as Boolean {
+    var flow = new PairingFlow();
+    flow.start("https://padel.example.com");
+    flow.onCodeResponse(new ApiResult(-104, null));
+    Test.assertEqual(flow.state, PairingState.NO_CONNECTION);
+    Test.assert(flow.canRetry());
+    return true;
+}
+
+(:test)
+function pairingFlowReportsAnErrorForABadCodeResponse(logger as Test.Logger) as Boolean {
+    var limited = new PairingFlow();
+    limited.start("https://padel.example.com");
+    limited.onCodeResponse(new ApiResult(429, {"error" => "Too many requests"}));
+    Test.assertEqual(limited.state, PairingState.ERROR);
+
+    var incomplete = new PairingFlow();
+    incomplete.start("https://padel.example.com");
+    incomplete.onCodeResponse(new ApiResult(200, {"user_code" => "ABC234"}));
+    Test.assertEqual(incomplete.state, PairingState.ERROR);
+    Test.assert(incomplete.canRetry());
+    return true;
+}
+
+(:test)
+function pairingFlowKeepsPollingWhilePending(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(428, {"error" => "authorization_pending"}));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assert(flow.tokenRequestBody() != null);
+    return true;
+}
+
+(:test)
+function pairingFlowLinksWhenApproved(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(200, {"token" => "device-token", "username" => "ana"}));
+    Test.assertEqual(flow.state, PairingState.LINKED);
+    Test.assert("device-token".equals(flow.token));
+    Test.assert("ana".equals(flow.username));
+    Test.assert(!flow.isActive());
+    Test.assert(!flow.canRetry());
+    Test.assert(flow.tokenRequestBody() == null);
+    return true;
+}
+
+(:test)
+function pairingFlowExpires(logger as Test.Logger) as Boolean {
+    var expired = PairingFlowFixtures.waiting();
+    expired.onTokenResponse(new ApiResult(410, {"error" => "expired_token"}));
+    Test.assertEqual(expired.state, PairingState.EXPIRED);
+    Test.assert(expired.canRetry());
+    Test.assert(expired.tokenRequestBody() == null);
+
+    var unknown = PairingFlowFixtures.waiting();
+    unknown.onTokenResponse(new ApiResult(404, {"error" => "unknown_device_code"}));
+    Test.assertEqual(unknown.state, PairingState.EXPIRED);
+    return true;
+}
+
+(:test)
+function pairingFlowCanBeCancelled(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.cancel();
+    Test.assertEqual(flow.state, PairingState.CANCELLED);
+    Test.assert(flow.tokenRequestBody() == null);
+    // A response that arrives after backing out is ignored.
+    flow.onTokenResponse(new ApiResult(200, {"token" => "late", "username" => "ana"}));
+    Test.assertEqual(flow.state, PairingState.CANCELLED);
+    Test.assert(flow.token == null);
+
+    var requesting = new PairingFlow();
+    requesting.start("https://padel.example.com");
+    requesting.cancel();
+    Test.assertEqual(requesting.state, PairingState.CANCELLED);
+    requesting.onCodeResponse(new ApiResult(200, {"device_code" => "d", "user_code" => "ABC234"}));
+    Test.assertEqual(requesting.state, PairingState.CANCELLED);
+    return true;
+}
+
+(:test)
+function pairingFlowCancelDoesNotUndoALink(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(200, {"token" => "device-token", "username" => "ana"}));
+    flow.cancel();
+    Test.assertEqual(flow.state, PairingState.LINKED);
+    return true;
+}
+
+(:test)
+function pairingFlowGivesUpAfterRepeatedNoConnection(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(-104, null));
+    flow.onTokenResponse(new ApiResult(-2, null));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    // A successful poll in between resets the count.
+    flow.onTokenResponse(new ApiResult(428, null));
+    flow.onTokenResponse(new ApiResult(-104, null));
+    flow.onTokenResponse(new ApiResult(-104, null));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    flow.onTokenResponse(new ApiResult(-104, null));
+    Test.assertEqual(flow.state, PairingState.NO_CONNECTION);
+    Test.assert(flow.canRetry());
+    return true;
+}
+
+(:test)
+function pairingFlowReportsAnErrorForABadTokenResponse(logger as Test.Logger) as Boolean {
+    var serverError = PairingFlowFixtures.waiting();
+    serverError.onTokenResponse(new ApiResult(500, {"error" => "Internal server error"}));
+    Test.assertEqual(serverError.state, PairingState.ERROR);
+
+    var missingToken = PairingFlowFixtures.waiting();
+    missingToken.onTokenResponse(new ApiResult(200, {"username" => "ana"}));
+    Test.assertEqual(missingToken.state, PairingState.ERROR);
+    return true;
+}
+
+(:test)
+function pairingFlowStartsAgainFromScratch(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(410, null));
+    Test.assert(flow.start("https://padel.example.com"));
+    Test.assertEqual(flow.state, PairingState.REQUESTING_CODE);
+    Test.assert(flow.userCode == null);
+    Test.assertEqual(flow.intervalSeconds, 5);
+    return true;
+}

@@ -1,0 +1,170 @@
+import Toybox.Lang;
+
+// The pairing state machine (device code flow, #93): request a code, show
+// it, poll for the token every `interval` seconds until it is approved,
+// expires or the user backs out. Holds no WatchUi, timer or network code so
+// every state can be unit-tested; PairingController does the I/O.
+class PairingFlow {
+
+    // Server paths of the pairing API.
+    const CODE_PATH = "/api/device/code";
+    const TOKEN_PATH = "/api/device/token";
+
+    // Used when the server sends no usable `interval` or `verification_path`.
+    const DEFAULT_INTERVAL_SECONDS = 5;
+    const DEFAULT_VERIFICATION_PATH = "/link";
+
+    // Consecutive failed polls (no connection) before giving up.
+    const MAX_POLL_FAILURES = 3;
+
+    var state as Number;
+    var userCode as String or Null;
+    var verificationPath as String;
+    var intervalSeconds as Number;
+    var username as String or Null;
+    // Only set in the LINKED state, until the controller has stored it.
+    var token as String or Null;
+
+    private var _deviceCode as String or Null;
+    private var _pollFailures as Number;
+
+    function initialize() {
+        state = PairingState.IDLE;
+        userCode = null;
+        verificationPath = DEFAULT_VERIFICATION_PATH;
+        intervalSeconds = DEFAULT_INTERVAL_SECONDS;
+        username = null;
+        token = null;
+        _deviceCode = null;
+        _pollFailures = 0;
+    }
+
+    // Starts (or restarts) pairing. Returns true when the caller should now
+    // POST to CODE_PATH; false when no server is configured.
+    function start(serverUrl as String or Null) as Boolean {
+        userCode = null;
+        verificationPath = DEFAULT_VERIFICATION_PATH;
+        intervalSeconds = DEFAULT_INTERVAL_SECONDS;
+        username = null;
+        token = null;
+        _deviceCode = null;
+        _pollFailures = 0;
+        if (serverUrl == null) {
+            state = PairingState.NO_SERVER;
+            return false;
+        }
+        state = PairingState.REQUESTING_CODE;
+        return true;
+    }
+
+    // Handles the response to POST /api/device/code.
+    function onCodeResponse(result as ApiResult) as Void {
+        if (state != PairingState.REQUESTING_CODE) {
+            return;
+        }
+        if (result.status == ApiStatus.NO_CONNECTION) {
+            state = PairingState.NO_CONNECTION;
+            return;
+        }
+        var deviceCode = result.stringField("device_code");
+        var code = result.stringField("user_code");
+        if (result.status != ApiStatus.SUCCESS || deviceCode == null || code == null) {
+            state = PairingState.ERROR;
+            return;
+        }
+        _deviceCode = deviceCode;
+        userCode = code;
+        var path = result.stringField("verification_path");
+        if (path != null) {
+            verificationPath = path;
+        }
+        var interval = result.numberField("interval");
+        if (interval != null && interval > 0) {
+            intervalSeconds = interval;
+        }
+        state = PairingState.WAITING;
+    }
+
+    // The body for the next POST to TOKEN_PATH, or null when not polling.
+    function tokenRequestBody() as Dictionary or Null {
+        var deviceCode = _deviceCode;
+        if (state != PairingState.WAITING || deviceCode == null) {
+            return null;
+        }
+        return {"device_code" => deviceCode};
+    }
+
+    // Handles the response to POST /api/device/token.
+    function onTokenResponse(result as ApiResult) as Void {
+        if (state != PairingState.WAITING) {
+            return;
+        }
+        if (result.status == ApiStatus.NO_CONNECTION) {
+            // The phone link drops often: only give up after several polls.
+            _pollFailures += 1;
+            if (_pollFailures >= MAX_POLL_FAILURES) {
+                finish(PairingState.NO_CONNECTION);
+            }
+            return;
+        }
+        _pollFailures = 0;
+        if (result.code == 428) {
+            // authorization_pending: keep polling.
+            return;
+        }
+        if (result.code == 410 || result.code == 404) {
+            // expired_token, or unknown_device_code.
+            finish(PairingState.EXPIRED);
+            return;
+        }
+        var newToken = result.stringField("token");
+        var name = result.stringField("username");
+        if (result.status == ApiStatus.SUCCESS && newToken != null && name != null) {
+            token = newToken;
+            username = name;
+            finish(PairingState.LINKED);
+            return;
+        }
+        finish(PairingState.ERROR);
+    }
+
+    // The user backed out. Has no effect once pairing has finished.
+    function cancel() as Void {
+        if (isActive()) {
+            finish(PairingState.CANCELLED);
+        }
+    }
+
+    // True while a code is requested or the token is polled.
+    function isActive() as Boolean {
+        return state == PairingState.REQUESTING_CODE || state == PairingState.WAITING;
+    }
+
+    // True when the user can start again from this state.
+    function canRetry() as Boolean {
+        return state == PairingState.EXPIRED || state == PairingState.NO_CONNECTION
+            || state == PairingState.ERROR || state == PairingState.CANCELLED;
+    }
+
+    function pollDelayMs() as Number {
+        return intervalSeconds * 1000;
+    }
+
+    // The code for display, split in two halves ("ABC-234") so it is easier
+    // to read and type. The server ignores the dash.
+    function displayCode() as String or Null {
+        var code = userCode;
+        if (code == null) {
+            return null;
+        }
+        if (code.length() != 6) {
+            return code;
+        }
+        return (code.substring(0, 3) as String) + "-" + (code.substring(3, 6) as String);
+    }
+
+    private function finish(newState as Number) as Void {
+        state = newState;
+        _deviceCode = null;
+    }
+}

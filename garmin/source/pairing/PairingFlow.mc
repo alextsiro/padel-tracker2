@@ -10,7 +10,7 @@ class PairingFlow {
     const DEFAULT_INTERVAL_SECONDS = 5;
     const DEFAULT_VERIFICATION_PATH = "/link";
 
-    // Consecutive failed polls (no connection) before giving up.
+    // Consecutive failed polls (no connection or a 5xx) before giving up.
     const MAX_POLL_FAILURES = 3;
 
     var state as Number;
@@ -95,11 +95,13 @@ class PairingFlow {
         if (state != PairingState.WAITING) {
             return;
         }
-        if (result.status == ApiStatus.NO_CONNECTION) {
-            // The phone link drops often: only give up after several polls.
+        var noConnection = result.status == ApiStatus.NO_CONNECTION;
+        if (noConnection || result.code >= 500) {
+            // The phone link drops often and a server can hiccup: only give
+            // up after several failed polls in a row.
             _pollFailures += 1;
             if (_pollFailures >= MAX_POLL_FAILURES) {
-                finish(PairingState.NO_CONNECTION);
+                finish(noConnection ? PairingState.NO_CONNECTION : PairingState.ERROR);
             }
             return;
         }

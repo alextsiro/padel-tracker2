@@ -62,15 +62,23 @@ class PairingController {
         notify();
     }
 
-    // The user backed out: stop polling. A response still on its way is
-    // ignored by the flow.
+    // The screen closes (back, or leaving after linking): stop polling and
+    // drop the timer and the `onChange` callback. Monkey C counts
+    // references and cannot free cycles, and both the view (through
+    // `onChange`) and the timer (through `poll`) point back here. A response
+    // still on its way is ignored by the flow and redraws nothing.
     function cancel() as Void {
-        stopTimer();
+        releaseTimer();
+        _onChange = null;
         flow.cancel();
     }
 
+    // Polls again while waiting; once pairing has ended, drops the timer.
+    // `onChange` is kept until cancel() so the result is drawn and the user
+    // can start again.
     private function schedulePoll() as Void {
         if (flow.state != PairingState.WAITING) {
+            releaseTimer();
             return;
         }
         var timer = _timer;
@@ -86,6 +94,11 @@ class PairingController {
         if (timer != null) {
             timer.stop();
         }
+    }
+
+    private function releaseTimer() as Void {
+        stopTimer();
+        _timer = null;
     }
 
     private function notify() as Void {

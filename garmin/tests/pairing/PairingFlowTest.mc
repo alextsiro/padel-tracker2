@@ -158,9 +158,9 @@ function pairingFlowGivesUpAfterRepeatedNoConnection(logger as Test.Logger) as B
 
 (:test)
 function pairingFlowReportsAnErrorForABadTokenResponse(logger as Test.Logger) as Boolean {
-    var serverError = PairingFlowFixtures.waiting();
-    serverError.onTokenResponse(new ApiResult(500, {"error" => "Internal server error"}));
-    Test.assertEqual(serverError.state, PairingState.ERROR);
+    var badRequest = PairingFlowFixtures.waiting();
+    badRequest.onTokenResponse(new ApiResult(400, {"error" => "device_code is required"}));
+    Test.assertEqual(badRequest.state, PairingState.ERROR);
 
     var missingToken = PairingFlowFixtures.waiting();
     missingToken.onTokenResponse(new ApiResult(200, {"username" => "ana"}));
@@ -176,5 +176,18 @@ function pairingFlowStartsAgainFromScratch(logger as Test.Logger) as Boolean {
     Test.assertEqual(flow.state, PairingState.REQUESTING_CODE);
     Test.assert(flow.userCode == null);
     Test.assertEqual(flow.intervalSeconds, 5);
+    return true;
+}
+
+(:test)
+function pairingFlowRetriesServerErrorsWhilePolling(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(500, {"error" => "Internal server error"}));
+    flow.onTokenResponse(new ApiResult(503, null));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assert(flow.tokenRequestBody() != null);
+    flow.onTokenResponse(new ApiResult(502, null));
+    Test.assertEqual(flow.state, PairingState.ERROR);
+    Test.assert(flow.canRetry());
     return true;
 }

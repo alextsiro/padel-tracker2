@@ -65,5 +65,27 @@ function pairingControllerReportsExpiry(logger as Test.Logger) as Boolean {
     controller.start();
     controller.poll();
     Test.assertEqual(controller.flow.state, PairingState.EXPIRED);
+    controller.cancel();
+    return true;
+}
+
+(:test)
+function pairingControllerIgnoresALateResponseAfterCancel(logger as Test.Logger) as Boolean {
+    var saved = new StoredSession();
+    TokenStore.clear();
+    var counter = new CallCounter();
+    var client = new FakeApiClient();
+    client.respondWith(200, {"device_code" => "secret", "user_code" => "ABC234", "interval" => 5});
+    var controller = new PairingController(client, counter.method(:onCall));
+    controller.start();
+    var calls = counter.calls;
+    controller.cancel();
+    // An approval that was already on its way when the user backed out.
+    controller.onTokenResponse(new ApiResult(200, {"token" => "late-token", "username" => "ana"}));
+    controller.onCodeResponse(new ApiResult(200, {"device_code" => "d", "user_code" => "XYZ234"}));
+    Test.assertEqual(counter.calls, calls);
+    Test.assertEqual(controller.flow.state, PairingState.CANCELLED);
+    Test.assert(!TokenStore.isPaired());
+    saved.restore();
     return true;
 }

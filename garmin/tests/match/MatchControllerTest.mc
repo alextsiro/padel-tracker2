@@ -73,7 +73,7 @@ function matchControllerReportsGameSetAndMatch(logger as Test.Logger) as Boolean
     Test.assertEqual(matchControllerPoints(controller, MatchTeam.US, 4), MatchEvent.MATCH);
     Test.assert(controller.isOver());
     Test.assert(!controller.isEndedEarly());
-    Test.assertEqual(controller.match.winner(), MatchTeam.US);
+    Test.assert(controller.match.winner() == MatchTeam.US);
     // No more points once the match is over.
     Test.assertEqual(controller.pointFor(MatchTeam.THEM), MatchEvent.NONE);
     Test.assertEqual(controller.match.pointCount(), 24);

@@ -1,6 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  NAME_LENGTH_HINT,
+  nameLengthError,
+  newPlayerOption,
+  normalizeUsername,
+} from '@/lib/name-length';
 
 export type SelectedPlayer = {
   id: number | null;
@@ -31,6 +37,7 @@ export default function PlayerCombobox({
   required = true,
 }: Props) {
   const listId = useId();
+  const hintId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -95,13 +102,12 @@ export default function PlayerCombobox({
     debounceRef.current = setTimeout(() => fetchUsers(q), 180);
   };
 
-  const exactMatch = options.find(
-    (o) => o.username.toLowerCase() === query.trim().toLowerCase()
+  // Same length rule as the server (#120): a name the API would refuse,
+  // such as a single emoji or blank characters, is never offered.
+  const { create: newName, error: nameError } = newPlayerOption(
+    query,
+    options.map((o) => o.username)
   );
-
-  const canCreate =
-    query.trim().length >= 2 &&
-    !exactMatch;
 
   const selectExisting = (user: UserOption) => {
     onChange({ id: user.id, username: user.username });
@@ -110,9 +116,8 @@ export default function PlayerCombobox({
   };
 
   const selectCreate = () => {
-    const name = query.trim().replace(/\s+/g, ' ');
-    if (name.length < 2) return;
-    onChange({ id: null, username: name });
+    if (!newName) return;
+    onChange({ id: null, username: newName });
     setDraft(null);
     setOpen(false);
   };
@@ -126,10 +131,10 @@ export default function PlayerCombobox({
     })),
   ];
 
-  if (canCreate) {
+  if (newName) {
     items.push({
       key: 'create',
-      label: `Create "${query.trim()}"`,
+      label: `Create "${newName}"`,
       sub: 'New player',
       action: selectCreate,
     });
@@ -147,6 +152,7 @@ export default function PlayerCombobox({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-describedby={hintId}
           autoComplete="off"
           required={required}
           value={query}
@@ -189,12 +195,16 @@ export default function PlayerCombobox({
             ✓ linked
           </span>
         )}
-        {value.id == null && value.username.trim().length >= 2 && (
+        {value.id == null && nameLengthError(normalizeUsername(value.username), 'Player name') === null && (
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-amber-400 font-medium">
             new
           </span>
         )}
       </div>
+
+      <p id={hintId} className="mt-1 text-xs text-gray-500">
+        New player names: {NAME_LENGTH_HINT}
+      </p>
 
       {open && (
         <ul
@@ -205,11 +215,14 @@ export default function PlayerCombobox({
           {loading && options.length === 0 && (
             <li className="px-4 py-3 text-sm text-gray-500">Searching…</li>
           )}
-          {!loading && items.length === 0 && (
+          {!loading && items.length === 0 && !nameError && (
             <li className="px-4 py-3 text-sm text-gray-500">
-              {query.trim().length < 2
-                ? 'Type at least 2 characters to create a player'
-                : 'No matches'}
+              {query.trim() ? 'No matches' : `Type a name (${NAME_LENGTH_HINT}) to create a player`}
+            </li>
+          )}
+          {nameError && (
+            <li className="px-4 py-3 text-sm text-amber-400">
+              {nameError} to create a new player
             </li>
           )}
           {items.map((item, i) => (

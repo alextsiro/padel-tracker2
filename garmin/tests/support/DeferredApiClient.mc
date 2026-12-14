@@ -15,7 +15,13 @@ class DeferredApiClient extends ApiClient {
 
     function get(path as String, callback as Method) as Void {
         paths.add(path);
-        _callback = callback;
+        begin(callback);
+    }
+
+    // Sends a request whose answer has no callback.
+    function send(path as String) as Void {
+        paths.add(path);
+        begin(null);
     }
 
     function postWithKey(path as String, body as Dictionary, key as String or Null, callback as Method) as Void {

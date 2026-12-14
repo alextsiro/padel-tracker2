@@ -9,6 +9,9 @@ module SyncKeys {
     const QUEUE_KEY = "matchQueue";
     // Application.Storage key of the last player list (PlayerCache).
     const PLAYERS_KEY = "watchPlayers";
+    // Application.Storage key set once MatchQueue.bindLegacyMatches() ran
+    // (#167), so it runs only on the first start after the update.
+    const LEGACY_BOUND_KEY = "queueAccountsBound";
 
     // Status of a queued match: waiting to be sent, or refused by the server
     // (kept for correction or discard, never retried on its own).

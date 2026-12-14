@@ -6,10 +6,13 @@ import Toybox.Lang;
 // to.
 //
 // The account is the one linked when the match was saved: its user id and,
-// as a fallback while the id is not known yet, its username. A match saved
-// while the watch was not linked, or queued before matches recorded their
-// account (#156), has neither: it is bound to the first account that sends
-// it (MatchSync), so it is never sent as two different accounts.
+// as a fallback while the id is not known yet, its username. A match queued
+// before matches recorded their account (#156) is bound to the account
+// still linked on the first start after the update
+// (MatchQueue.bindLegacyMatches()). A match saved while the watch was not
+// linked, or a legacy one with no account linked at that start, has
+// neither: it is bound to the first account that sends it (MatchSync), so
+// it is never sent as two different accounts.
 class QueuedMatch {
 
     var key as String;

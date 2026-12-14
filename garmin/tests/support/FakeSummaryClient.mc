@@ -26,6 +26,7 @@ class FakeSummaryClient extends ApiClient {
 
     function get(path as String, callback as Method) as Void {
         paths.add(path);
+        begin(null);
         if (_response.size() > 0) {
             callback.invoke(handleResponse(_code, _response[0]));
         }

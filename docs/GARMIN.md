@@ -233,7 +233,8 @@ On watches with glances, the **Padel** glance shows your rank and points from th
 
 Select **Unlink** in the main menu. The watch asks **Unlink this watch?**; only a yes unlinks, and no or BACK leaves the watch linked. On yes the watch forgets its key, your username, your user id, the cached stats and the player list; the entry changes back to **Link watch**.
 
-- Matches still waiting under **Sync (n)** stay on the watch. Each belongs to the account that was linked when it was saved. If you link the same account again, they are sent as usual. If another account is linked, they are not sent: they show as **Other account** under **Sync (n)** and can only be discarded. A match saved while the watch was not linked goes to the first account that sends it. Matches queued by an older version of the app, which did not record the account, follow the same rule: they go to the first account that sends them.
+- Matches still waiting under **Sync (n)** stay on the watch. Each belongs to the account that was linked when it was saved. If you link the same account again, they are sent as usual. If another account is linked, they are not sent: they show as **Other account** under **Sync (n)** and can only be discarded. A match saved while the watch was not linked goes to the first account that sends it.
+- Matches queued by an older version of the app did not record their account. The first time the updated app starts, they are given to the account that is still linked then, because they were most likely saved while it was linked. If no account is linked at that start, they follow the rule above and go to the first account that sends them. To be safe, sync waiting matches before updating.
 - **Unlink on the watch does not revoke the key on the server**: a watch cannot do that by itself. The key stops working when it expires after 180 days, or when you revoke it. There is no web page for that yet; with the API and your login (not the watch):
 
   ```sh
@@ -257,7 +258,7 @@ Select **Unlink** in the main menu. The watch asks **Unlink this watch?**; only 
 | **Code expired. Press start to try again.** | The code was not entered within 10 minutes, or was already used. | Press START for a new code and enter it promptly. |
 | The `/link` page says **Unknown or expired code** or **This code has already been used** | Typo, or the code ran out or was used. | Check the code on the watch (codes never contain 0, O, 1 or I); press START on the watch for a new one if needed. |
 | The `/link` page says **Too many attempts** | More than 10 tries from your account in 10 minutes. | Wait the time it shows. |
-| **Link watch** opens by itself | The server refused the watch's key: it expired, was revoked, or the watch was linked before device records existed. | Link the watch again. Waiting matches are kept and sent afterwards. |
+| **Link watch** opens by itself | The server refused the watch's key: it expired, was revoked, or the watch was linked before device records existed. A sync that asks the server who is linked and gets no user back counts as a refused key too. | Link the watch again. Waiting matches are kept and sent afterwards. |
 | **Not saved: <reason>** | The server refused the match, for example **All four players must be different people** when a guest name matches a player already in the match. | **Sync (n)**, select the match, **Change players**, then **Save match**. Or **Discard** it and enter it on the website. |
 | **Saved on watch, will sync** stays for days | The watch never reaches the server (see **No connection**). | Fix the connection, then **Sync (n) > Send now**. |
 | **Sync queue full. Sync first.** | 25 matches are waiting. | **Sync (n) > Send now** when connected, or discard old ones. |

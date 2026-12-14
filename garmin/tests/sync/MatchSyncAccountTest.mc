@@ -153,10 +153,11 @@ function matchSyncWaitsWhenTheUserIdCannotBeFetched(logger as Test.Logger) as Bo
     Test.assertEqual(sync.state, SyncState.DONE);
     Test.assertEqual(sync.outcome(), SyncState.OUTCOME_WAITING);
     Test.assertEqual(MatchQueue.count(), 2);
-    // A body without a user (a token the server no longer reads) waits too.
-    client.respondWith(200, {"user" => null});
+    // A body without a whole user id waits too.
+    client.respondWith(200, {"user" => {"username" => "ana"}});
     sync.start();
     Test.assertEqual(client.paths.size(), 2);
+    Test.assert(TokenStore.isPaired());
     Test.assertEqual(sync.outcome(), SyncState.OUTCOME_WAITING);
     // A 401 unlinks, as for a match.
     client.respondWith(401, {"error" => "Invalid token"});
@@ -217,6 +218,166 @@ function matchControllerQueuesTheMatchForTheLinkedAccount(logger as Test.Logger)
     var unbound = controller.toQueued();
     Test.assert(unbound.accountId == null);
     Test.assert(unbound.accountName == null);
+    session.restore();
+    return true;
+}
+
+(:test)
+function matchSyncUnlinksWhenTheServerKnowsNoUser(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
+    data.clear();
+    // Linked before #156 (no user id) with a token the server no longer
+    // reads: GET /api/me answers 200 {"user": null} (#167).
+    TokenStore.save("test-token", "ana");
+    MatchQueue.put(SyncFixtures.entry("k1"));
+    var linkWatch = new CallCounter();
+    var changes = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    var sync = new MatchSync(client, changes.method(:onCall));
+    sync.start();
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assert(AccountPaths.ME.equals(client.paths[0]));
+    var calls = changes.calls;
+    client.onResponse(200, {"user" => null});
+    // Treated like a 401: the account is forgotten and Link watch opens.
+    Test.assert(!TokenStore.isPaired());
+    Test.assertEqual(linkWatch.calls, 1);
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assertEqual(sync.state, SyncState.DONE);
+    Test.assertEqual(sync.outcome(), SyncState.OUTCOME_UNLINKED);
+    // The view was replaced by Link watch and is not called back.
+    Test.assertEqual(changes.calls, calls);
+    // The match is kept, to be sent after linking again.
+    Test.assertEqual(MatchQueue.count(), 1);
+    summary.restore();
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function matchSyncKeepsANewerLinkWhenAnOldTokenHasNoUser(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    data.clear();
+    TokenStore.save("old-token", "ana");
+    MatchQueue.put(SyncFixtures.entry("k1"));
+    var linkWatch = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    var sync = new MatchSync(client, null);
+    sync.start();
+    // The watch is linked to bob before the answer for ana's token arrives.
+    TokenStore.save("new-token", "bob");
+    client.onResponse(200, {"user" => null});
+    Test.assert("new-token".equals(TokenStore.token() as String));
+    Test.assertEqual(linkWatch.calls, 0);
+    Test.assertEqual(sync.outcome(), SyncState.OUTCOME_WAITING);
+    Test.assertEqual(MatchQueue.count(), 1);
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function matchSyncWaitsOnA401ForAnOldToken(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    data.clear();
+    TokenStore.save("old-token", "ana");
+    TokenStore.saveUserId(1);
+    MatchQueue.put(SyncFixtures.entry("k1"));
+    var linkWatch = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    var sync = new MatchSync(client, null);
+    sync.start();
+    Test.assertEqual(client.paths.size(), 1);
+    // Relinked as bob while ana's POST was in flight; its 401 arrives late.
+    TokenStore.save("new-token", "bob");
+    TokenStore.saveUserId(5);
+    client.onResponse(401, {"error" => "Unauthorized"});
+    Test.assert(TokenStore.isPaired());
+    Test.assertEqual(linkWatch.calls, 0);
+    Test.assertEqual(sync.state, SyncState.DONE);
+    Test.assertEqual(sync.outcome(), SyncState.OUTCOME_WAITING);
+    Test.assertEqual(MatchQueue.count(), 1);
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function matchSyncReadsANoUserAnswer(logger as Test.Logger) as Boolean {
+    Test.assert(MatchSync.isNoUser(new ApiResult(200, {"user" => null})));
+    Test.assert(!MatchSync.isNoUser(new ApiResult(200, {"user" => {"userId" => 1}})));
+    Test.assert(!MatchSync.isNoUser(new ApiResult(200, {})));
+    Test.assert(!MatchSync.isNoUser(new ApiResult(200, null)));
+    Test.assert(!MatchSync.isNoUser(new ApiResult(500, {"user" => null})));
+    return true;
+}
+
+(:test)
+function matchQueueBindsLegacyMatchesToTheLinkedUsernameOnce(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    data.clear();
+    // Queued by a version from before #156 while ana was linked (no id
+    // stored yet), next to a match that already belongs to bob.
+    MatchQueue.put(SyncFixtures.entry("k1"));
+    var theirs = SyncFixtures.entry("k2");
+    theirs.bindTo(5, "bob");
+    MatchQueue.put(theirs);
+    TokenStore.save("test-token", "ana");
+    // First start after the update.
+    Test.assertEqual(MatchQueue.bindLegacyMatches(), 1);
+    var legacy = MatchQueue.find("k1") as QueuedMatch;
+    Test.assert("ana".equals(legacy.accountName as String));
+    Test.assert(legacy.accountId == null);
+    var other = MatchQueue.find("k2") as QueuedMatch;
+    Test.assertEqual(other.accountId as Number, 5);
+    Test.assert("bob".equals(other.accountName as String));
+    // Later starts do nothing: a match saved while unlinked keeps going to
+    // the first account that sends it.
+    MatchQueue.put(SyncFixtures.entry("k3"));
+    Test.assertEqual(MatchQueue.bindLegacyMatches(), 0);
+    Test.assert((MatchQueue.find("k3") as QueuedMatch).accountName == null);
+    // After a relink to carl, ana's old match is not sent as carl.
+    TokenStore.save("other-token", "carl");
+    TokenStore.saveUserId(7);
+    var client = new FakeMatchClient();
+    client.respondWith(201, {"message" => "Match recorded", "matchId" => 9});
+    var sync = new MatchSync(client, null);
+    sync.start();
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assert("k3".equals(client.keys[0] as String));
+    Test.assertEqual(sync.otherAccount, 2);
+    Test.assert(MatchQueue.find("k1") != null);
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function matchQueueLeavesLegacyMatchesUnboundWhileUnlinked(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    data.clear();
+    TokenStore.clear();
+    MatchQueue.put(SyncFixtures.entry("k1"));
+    Test.assertEqual(MatchQueue.bindLegacyMatches(), 0);
+    var entry = MatchQueue.find("k1") as QueuedMatch;
+    Test.assert(entry.accountId == null);
+    Test.assert(entry.accountName == null);
+    // It ran: linking later does not bind them at the next start either.
+    TokenStore.save("test-token", "ana");
+    Test.assertEqual(MatchQueue.bindLegacyMatches(), 0);
+    // bindUnbound() fills the id too when it is known.
+    Test.assertEqual(MatchQueue.bindUnbound(4, "ana"), 1);
+    var bound = MatchQueue.find("k1") as QueuedMatch;
+    Test.assertEqual(bound.accountId as Number, 4);
+    Test.assertEqual(MatchQueue.bindUnbound(4, "ana"), 0);
+    data.restore();
     session.restore();
     return true;
 }

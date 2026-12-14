@@ -15,8 +15,10 @@ import Toybox.Lang;
 // "Me" is sent by user id. When the id of the linked account is not stored
 // yet (a watch linked before #156, or GET /api/me failed after linking), the
 // run asks GET /api/me first (AccountIdLoader); without an id it stops and
-// the matches wait. A match with no account is bound to the linked one
-// before it is sent.
+// the matches wait. When GET /api/me answers {"user": null} (the server no
+// longer accepts the token), the account is forgotten as on a 401 and the
+// run ends unlinked (#167). A match with no account is bound to the linked
+// one before it is sent.
 // Holds no WatchUi code; a view draws `state` and `outcome()` and is told to
 // redraw through `onChange`.
 class MatchSync {
@@ -42,6 +44,8 @@ class MatchSync {
     // GET /api/me was asked in this run (once per run), and is in flight.
     private var _askedAccount as Boolean;
     private var _loadingAccount as Boolean;
+    // The token GET /api/me was asked with.
+    private var _accountToken as String or Null;
 
     // `client` is null when no server is configured. `onChange` is called
     // with no arguments after every change of state.
@@ -60,6 +64,7 @@ class MatchSync {
         _cancelled = false;
         _askedAccount = false;
         _loadingAccount = false;
+        _accountToken = null;
     }
 
     // Sends every match that is waiting (refused ones are skipped).
@@ -118,16 +123,41 @@ class MatchSync {
     }
 
     // Called by the AccountIdLoader once GET /api/me answered. With the id
-    // stored, sending goes on; otherwise the run stops and the matches wait.
+    // stored, sending goes on. {"user": null} means the server no longer
+    // accepts the token: the 401 rule is applied (ApiClient.forgetAccount():
+    // the account is forgotten and Link watch opens, unless the watch was
+    // linked again meanwhile) and the run ends. Otherwise the run stops and
+    // the matches wait.
     function onAccountResponse(result as ApiResult) as Void {
         if (!_loadingAccount) {
             return;
         }
         _loadingAccount = false;
         if (TokenStore.userId() == null) {
+            var client = _client;
+            if (isNoUser(result) && client != null && client.forgetAccount(_accountToken)) {
+                // As stopOnFailure() for a 401.
+                _onChange = null;
+                _unlinked = true;
+            }
             stopOnFailure(result);
         }
         sendNext();
+    }
+
+    // True for a successful GET /api/me whose body says there is no user:
+    // {"user": null}.
+    static function isNoUser(result as ApiResult) as Boolean {
+        var data = result.data;
+        if (result.status != ApiStatus.SUCCESS || data == null) {
+            return false;
+        }
+        var body = data as Dictionary;
+        if (!body.hasKey("user")) {
+            return false;
+        }
+        var user = body.get("user") as Object or Null;
+        return user == null;
     }
 
     // The screen closes: drop the `onChange` callback, which points back at
@@ -153,9 +183,11 @@ class MatchSync {
 
     // A request failed in a way a retry later may fix: keep the matches and
     // end the run. On a 401 the ApiClient has cleared the token and replaced
-    // the screen with Link watch: drop the view.
+    // the screen with Link watch: drop the view. A 401 for an older token
+    // (the watch was linked again meanwhile) left the new link alone: the
+    // matches only wait.
     private function stopOnFailure(result as ApiResult) as Void {
-        if (result.status == ApiStatus.UNAUTHORIZED) {
+        if (result.status == ApiStatus.UNAUTHORIZED && !TokenStore.isPaired()) {
             _onChange = null;
             _unlinked = true;
         }
@@ -189,6 +221,7 @@ class MatchSync {
                 // Ask for the id, then come back to this match.
                 _askedAccount = true;
                 _loadingAccount = true;
+                _accountToken = TokenStore.token();
                 if (new AccountIdLoader(client, method(:onAccountResponse)).start()) {
                     return;
                 }

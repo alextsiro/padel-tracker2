@@ -1,6 +1,6 @@
 # Padel Tracker
 
-Padel Tracker records doubles padel matches between friends and keeps a leaderboard. Players register an account, log in, and enter match results (four players and the sets each team won). Players who have no account can be added by username as guest profiles. A guest belongs to the account that created it, so two accounts that each add "Guest 1" get two different guests.
+Padel Tracker records doubles padel matches between friends and keeps a leaderboard. Players register an account, log in, and enter match results (four players and the sets each team won). Players who have no account can be added by username as guest profiles. A guest belongs to the account that created it, so two accounts that each add "Guest 1" get two different guests. Within one account, guest names that differ only in case, spacing or punctuation are the same guest: "Ann Lee", "Ann-Lee", "ann  lee" and "Ann_Lee" are one guest, kept under the name it was first entered with, whether the name is typed in the web form or sent by the watch. Another account entering the same names gets its own guest.
 
 It is a Next.js 16 (App Router) app written in TypeScript, storing data with libSQL in a local SQLite file or a Turso database.
 

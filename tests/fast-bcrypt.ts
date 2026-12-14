@@ -3,10 +3,11 @@ import bcrypt from 'bcryptjs';
 /**
  * bcryptjs with every hash made at cost 4 instead of the requested cost.
  *
- * Creating a guest player hashes a random password at cost 10, which takes
- * about 75 ms of pure JavaScript per guest and many times that on a busy
- * machine. Test files that create dozens of guests but never check a password
- * (the stats tests, #122) load this module in place of bcryptjs:
+ * Creating a guest player hashes a random password at cost 10 (about 75 ms
+ * of pure JavaScript) and registering hashes at cost 12 (about 300 ms), many
+ * times that on a busy machine. Test files that create dozens of guests (the
+ * stats tests) or register in parallel (the auth tests) load this module in
+ * place of bcryptjs so they pass under load (#122):
  *
  *   vi.mock('bcryptjs', () => import('../fast-bcrypt'));
  *

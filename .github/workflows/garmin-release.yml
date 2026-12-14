@@ -1,0 +1,64 @@
+name: Garmin release package
+
+# Builds the Connect IQ store package (.iq) of the watch app, signed with the
+# owner's permanent developer key. Runs only when started by hand (Actions >
+# Garmin release package > Run workflow), never on a push or pull request.
+# Setup and the store checklist are in docs/GARMIN.md.
+#
+# Needs the repository secret CIQ_DEVELOPER_KEY_B64: the owner's developer
+# key (.der), base64 encoded. The key is written to the runner's temp folder
+# only for the build and deleted afterwards; it never reaches the workspace,
+# the logs or the artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build the .iq package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The same pinned image as the "Garmin watch app" job in ci.yml
+      # (Connect IQ SDK 9.3.0, device files from 2026-11-19). See garmin/README.md.
+      CIQ_IMAGE: ghcr.io/matco/connectiq-tester@sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f
+    steps:
+      - name: Check the developer key secret
+        env:
+          CIQ_DEVELOPER_KEY_B64: ${{ secrets.CIQ_DEVELOPER_KEY_B64 }}
+        run: |
+          if [ -z "$CIQ_DEVELOPER_KEY_B64" ]; then
+            echo "::error::The CIQ_DEVELOPER_KEY_B64 secret is not set. See docs/GARMIN.md#store-checklist."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - name: Pull Connect IQ SDK image
+        run: docker pull "$CIQ_IMAGE"
+      - name: Write the developer key
+        env:
+          CIQ_DEVELOPER_KEY_B64: ${{ secrets.CIQ_DEVELOPER_KEY_B64 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ciq-key"
+          printf '%s' "$CIQ_DEVELOPER_KEY_B64" | base64 -d > "$RUNNER_TEMP/ciq-key/key.der"
+      # A release build for every device in garmin/manifest.xml, in one .iq.
+      - name: Build the package
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/garmin:/app" \
+            -v "$RUNNER_TEMP/ciq-key:/key:ro" \
+            -w /app \
+            --entrypoint /bin/bash \
+            "$CIQ_IMAGE" ci/package.sh /key/key.der bin/PadelTracker.iq
+      - name: Delete the developer key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ciq-key"
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: PadelTracker-iq-${{ github.sha }}
+          path: garmin/bin/PadelTracker.iq
+          if-no-files-found: error
+          retention-days: 30

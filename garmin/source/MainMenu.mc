@@ -13,6 +13,7 @@ class MainMenu extends WatchUi.Menu2 {
     private var _hasSync as Boolean;
 
     // Sends queued matches while the menu shows (SyncScreens.syncInBackground).
+    // Cancelled when an entry is selected and in onHide().
     var background as BackgroundSync;
 
     function initialize() {
@@ -35,7 +36,10 @@ class MainMenu extends WatchUi.Menu2 {
 
     // Another screen opens over the menu (a match, stats, Link watch, Sync)
     // or the app leaves it: stop the background sync, so a late 401 cannot
-    // switch that screen to Link watch.
+    // switch that screen to Link watch. Selecting an entry has already
+    // stopped it (MainMenuDelegate.onSelect()); this is a second line of
+    // defence, for example when the app leaves the menu, and cancelling
+    // twice does nothing.
     function onHide() as Void {
         background.cancel();
         Menu2.onHide();

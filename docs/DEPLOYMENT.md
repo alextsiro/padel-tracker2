@@ -4,6 +4,8 @@ How to run Padel Tracker in production on a [Turso](https://turso.tech) database
 
 Everything below uses placeholders such as `<your-db-name>` and `<your-token>`. Replace them with your own values and never paste real values into this file, an issue or a pull request.
 
+Production runs on Vercel, deployed from `main` by Vercel's Git integration; see [Deploying on Vercel](#deploying-on-vercel). The checks to run before and after a release are in [RELEASE.md](RELEASE.md).
+
 The Turso commands are written for the current `turso` CLI. Flags change between CLI versions, so if a command is rejected, check `turso --help` or `turso <command> --help` (for example `turso db create --help`) and the Turso documentation at https://docs.turso.tech.
 
 ## What the app needs
@@ -15,7 +17,7 @@ The app talks to the database through `@libsql/client` (`lib/db.ts`). It reads t
 | `TURSO_DATABASE_URL` | The Turso URL of your database, `libsql://<your-db-name>-<your-org>.turso.io`. If it is not set, the app falls back to the local file `file:./data/padel.db`, which is not what you want in production |
 | `TURSO_AUTH_TOKEN` | A database token created with `turso db tokens create` |
 | `JWT_SECRET` | Required when `NODE_ENV=production` (which `next start` sets): at least 32 characters, or register, login and every signed-in request fail with an error. Generate one with `openssl rand -base64 48`. Changing it signs everyone out |
-| `ALLOWED_ORIGINS` | Optional. Comma-separated origins (with scheme, for example `https://padel.example.com`) allowed to call `/api/*` cross-origin. The app's own origin, including the Flutter client at `/app`, always works |
+| `ALLOWED_ORIGINS` | Optional. Comma-separated origins (with scheme, for example `https://padel.example.com`) allowed to call `/api/*` cross-origin. The app's own origin always works |
 | `TRUSTED_PROXY_HOPS` | Optional, default `1`. How many reverse proxies in front of the app append to `X-Forwarded-For`; the pairing-code rate limit keys on the entry this many places from the right. Keep `1` for one proxy or a host that replaces the header (Vercel), set `2` for two (for example Cloudflare in front of nginx). The proxy must append the client address to `X-Forwarded-For` (see [Reverse proxy](#reverse-proxy)). Do not expose a bare `next start` without a proxy. See [Client IP and proxies](agents/INSTRUCTIONS.md#client-ip-and-proxies) |
 
 The schema is created and upgraded by the numbered migrations in `lib/migrations/`. The app applies pending migrations on its first database call, and `npm run db:migrate` runs the same code ahead of time (see [Database migrations](agents/INSTRUCTIONS.md#database-migrations)).
@@ -214,6 +216,64 @@ curl -s "$BASE/api/leaderboard" -H "Authorization: Bearer $TOKEN"
 ```
 
 The test account and guest profiles stay in the database; there is no delete endpoint. Remove them afterwards with `turso db shell <your-db-name>` if you do not want them (delete their `match_players` and `matches` rows before the `users` rows).
+
+## Deploying on Vercel
+
+Production is the Vercel project behind https://padel-tracker-rang-rho.vercel.app. There is no deploy workflow in `.github/workflows/`: GitHub Actions is switched off for this repository, so deploys use Vercel's own Git integration instead, and no `VERCEL_*` secrets are needed on GitHub.
+
+Vercel's dashboard changes over time. If a menu below has moved, search the project settings for the term in bold or check https://vercel.com/docs.
+
+### How a deploy happens
+
+- The project is connected to the GitHub repository `alextsiro/padel-tracker2` (project **Settings → Git**).
+- The **production branch** is `main` (shown under **Settings → Git** or **Settings → Environments → Production**, depending on the dashboard version). Every push to `main`, which includes every merged pull request, builds and deploys to production with no manual step.
+- A push to any other branch, and every pull request, gets a **preview deployment** on its own URL. Previews use the variables of the Preview environment, not Production ones (see below).
+- To redeploy without a new commit, open the project's **Deployments** tab, pick the deployment and choose **Redeploy**.
+- To roll back, promote an earlier production deployment from the **Deployments** tab (**Promote to Production** or **Instant Rollback**). Check [Rolling back to an older build](#rolling-back-to-an-older-build) first: the database schema does not roll back with it.
+
+### Build settings
+
+Under **Settings → Build and Deployment** (older dashboards: **Settings → General**):
+
+- **Framework Preset:** Next.js.
+- **Build Command, Output Directory, Install Command:** leave the defaults (overrides off). Vercel runs `next build` from `package.json` and installs from `package-lock.json`.
+- **Root Directory:** empty (the repository root).
+- **Node.js Version:** a major version allowed by the `engines` field in `package.json` (22, 24 or later). Vercel also reads `engines`.
+
+The repository needs no `vercel.json`.
+
+### Environment variables
+
+Set them in the project under **Settings → Environment Variables**. The direct link has the form `https://vercel.com/<team>/<project>/settings/environment-variables`, where `<team>` and `<project>` are the slugs in the project's dashboard URL. Each variable is assigned to one or more environments (Production, Preview, Development); the live site uses the **Production** values.
+
+| Variable | Production |
+|---|---|
+| `TURSO_DATABASE_URL` | Required. The `libsql://` URL from [step 3](#3-get-the-url-and-a-token) |
+| `TURSO_AUTH_TOKEN` | Required. A full-access database token (mark it **Sensitive**) |
+| `JWT_SECRET` | Required. At least 32 characters, from `openssl rand -base64 48` (mark it **Sensitive**) |
+| `ALLOWED_ORIGINS` | Only if a client on another origin calls the API; the site's own origin always works |
+| `TRUSTED_PROXY_HOPS` | Leave unset: the default `1` is right for Vercel, which replaces `X-Forwarded-For` with the client address |
+
+What each variable does is in [What the app needs](#what-the-app-needs). Put only names in issues and pull requests, never values.
+
+- **A changed variable needs a redeploy.** A deployment keeps the values it was built with, so after adding or changing a variable, redeploy the latest production deployment (see above) or push a commit. Changing `JWT_SECRET` signs everyone out.
+- **Preview deployments** do not see Production-only variables. Without `TURSO_DATABASE_URL` a preview falls back to the local file `file:./data/padel.db`, which does not persist on Vercel. If previews need a database, give the Preview environment its own Turso database and token, never the production ones.
+
+### The `JWT_SECRET` length check
+
+The app refuses a `JWT_SECRET` shorter than 32 characters in production (`lib/auth.ts`). A deploy with a short or missing secret builds and the pages that need no session render, but register, login and every signed-in request fail, and the runtime logs show `JWT_SECRET must be at least 32 characters in production.` (or `JWT_SECRET must be set in production.`). This happened on the live site on 2026-12-14. Fix: generate a new secret with `openssl rand -base64 48`, replace the Production value of `JWT_SECRET`, and redeploy.
+
+### Deployment Protection
+
+Vercel can put **Vercel Authentication** in front of deployments (**Settings → Deployment Protection**). With the usual setting, preview URLs ask for a Vercel login and production stays public. A protected URL answers API calls with a login page or `401` instead of the app's JSON, so the smoke test with `curl`, the Garmin watch and any client on another origin must use the public production URL, or a preview with protection bypassed. If production itself shows a Vercel login page, check this setting.
+
+### Runtime logs
+
+Server errors, including the `JWT_SECRET` and database errors the smoke test checks for, are in the project's **Logs** tab (runtime logs; filter by environment Production). Build errors are in the build log of the deployment in the **Deployments** tab.
+
+### Migrations on Vercel
+
+The app applies pending migrations on its first database call after a deploy. To see errors before users do, run `npm run db:migrate` against the production database from a checkout before merging a change that adds a migration ([step 4](#4-run-the-migrations)).
 
 ## Backup and restore
 

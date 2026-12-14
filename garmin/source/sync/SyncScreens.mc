@@ -46,8 +46,9 @@ module SyncScreens {
     }
 
     // Sends the queued matches in the background while `menu` shows (when
-    // the app starts, or when the resume prompt gives way to the menu). The
-    // menu cancels it when it is left (MainMenu.onHide()). Its refresh is
+    // the app starts, or when the resume prompt gives way to the menu). It
+    // is cancelled when a menu entry is selected (MainMenuDelegate.onSelect())
+    // and again when the menu is left (MainMenu.onHide()). Its refresh is
     // called as the queue changes and when a Link watch screen opened by a
     // 401 closes.
     function syncInBackground(menu as MainMenu) as Void {

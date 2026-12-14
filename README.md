@@ -2,7 +2,7 @@
 
 Padel Tracker records doubles padel matches between friends and keeps a leaderboard. Players register an account, log in, and enter match results (four players and the sets each team won). Players who have no account can be added by username as guest profiles. A guest belongs to the account that created it, so two accounts that each add "Guest 1" get two different guests.
 
-It is a Next.js 16 (App Router) app written in TypeScript, storing data with libSQL in a local SQLite file or a Turso database. A prebuilt Flutter web client uses the same API and is served at `/app`.
+It is a Next.js 16 (App Router) app written in TypeScript, storing data with libSQL in a local SQLite file or a Turso database.
 
 ## Quick start
 
@@ -15,7 +15,7 @@ npm run dev
 
 Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The `data/` folder and the database file are created on the first request. The folder is ignored by git.
 
-Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here. Production deployment on Turso, importing an existing SQLite database, and backup and restore are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here. Production deployment on Turso, importing an existing SQLite database, and backup and restore are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Production runs on Vercel and deploys every push to `main` ([Deploying on Vercel](docs/DEPLOYMENT.md#deploying-on-vercel)); the checks before tagging a release are in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Garmin watch app
 
@@ -47,13 +47,12 @@ On Windows, double-clicking `Start Padel Tracker.bat` in the repository root run
 | `/scoreboard` | Public | Leaderboard and latest matches; player names link to their profile |
 | `/players/[id]` | Signed in | One player's record, recent matches and results with each partner; redirects to `/login` otherwise. Legacy players without an account (negative ids) have no profile and appear as partners without a link |
 | `/link` | Signed in | Link a Garmin watch: type the pairing code the watch shows (case, spaces and dashes are ignored) and confirm; redirects to `/login` otherwise and returns to `/link` after signing in |
-| `/app` | Public | Flutter web client (static bundle in `public/app/`) |
 
 ## API
 
 All routes are under `/api` and return JSON. Errors have the shape `{ "error": "message" }`.
 
-Routes marked "auth" need a session: either the `auth_token` cookie set by login or register, or an `Authorization: Bearer <token>` header (used by the Flutter client). Without one they return `401`.
+Routes marked "auth" need a session: either the `auth_token` cookie set by login or register, or an `Authorization: Bearer <token>` header (used by the Garmin watch app). Without one they return `401`.
 
 Usernames and player names follow one rule: 2 to 40 characters after trimming and collapsing inner whitespace, with at least 2 visible characters. A character is what a reader sees as one character (a grapheme cluster), not a UTF-16 code unit: an emoji such as 😀, a flag, an emoji joined with U+200D (👨‍👩‍👧), and a letter with combining accents (`e` + U+0301) each count as one, so "😀" and "é" are too short while "李明" is accepted, and 40 such characters are allowed. Whatever it counts as, a name is also refused as too long ("must be at most 40 characters") above 400 UTF-16 code units, so invisible characters or combining marks cannot make it arbitrarily long. Invisible characters (Unicode default-ignorable and format characters, such as U+200B zero width space, U+200C/U+200D, U+2060 word joiner and U+FEFF) count towards neither limit; a character that includes them, such as an emoji joined with U+200D, counts once. The prepended concatenation marks (U+0600 to U+0605, U+06DD, U+070F, U+0890, U+0891, U+08E2, U+110BD, U+110CD) are format characters but are drawn, so they count. U+2800 braille pattern blank looks empty and does not count towards the minimum, so "⠀⠀" is refused. A name without 2 visible characters is refused with `400` and the usual "must be at least 2 characters" error. Invisible characters are not removed from names that pass: a name is stored as given (trimmed), and its match key is unchanged.
 
@@ -99,10 +98,6 @@ A client whose connection drops (the watch's Bluetooth link to the phone does of
 Cross-origin browser clients on an allowed origin can use either: the CORS preflight allows the `Idempotency-Key` header along with `Content-Type` and `Authorization`.
 
 `proxy.ts` handles CORS for `/api/*`. Which other origins may call the API is configured through environment variables (see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md)).
-
-## Flutter client
-
-`public/app/` holds a prebuilt Flutter web bundle, and `next.config.ts` rewrites `/app` to its `index.html`. Do not edit the bundle by hand. It is rebuilt with `npm run flutter:build`, which needs the Flutter SDK and the Flutter source in `padel_tracker_flutter/`; that source is not in this repository.
 
 ## Project layout and contributing
 

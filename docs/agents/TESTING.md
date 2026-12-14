@@ -23,6 +23,7 @@ Tests live in `tests/`, mirroring the source tree, and are named `*.test.ts`:
 | `lib/*.ts` | `tests/lib/*.test.ts` |
 | `app/api/<route>/route.ts` | `tests/api/<route>.test.ts` |
 | `components/*.tsx` | `tests/components/*.test.ts` |
+| `app/globals.css`, `app/layout.tsx` | `tests/app/*.test.ts` (static checks on the source, e.g. `globals-css.test.ts`) |
 
 `tests/helpers.ts` has `freshDb()`, which points the app at a new throwaway SQLite file and returns an initialised client. Call it in `beforeAll`; each test file gets its own database because Vitest isolates files. Never test against `data/padel.db` or a remote database.
 

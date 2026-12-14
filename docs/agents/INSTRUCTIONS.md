@@ -4,7 +4,7 @@ How to set up, run and work on Padel Tracker.
 
 ## Setup
 
-Requires Node.js 22.
+Requires Node.js **22.22.2 or later** on the 22 line (or 24.15.0+ on 24, or 26+). The `engines` field in `package.json` holds the exact range, `^22.22.2 || ^24.15.0 || >=26.0.0`. It comes from the `jsdom` dev dependency (used by the component tests) and its `w3c-xmlserializer` dependency; other test dependencies need at least 22.12 (`vitest`), 22.14 (`whatwg-url`, `tr46`, `data-urls`) or 22.19 (`undici`). On an older 22.x, `npm ci` warns with `EBADENGINE` and the jsdom component tests can fail. Check with `node --version`.
 
 ```bash
 npm ci

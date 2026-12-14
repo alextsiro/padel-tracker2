@@ -11,16 +11,23 @@ export async function freshDb(): Promise<Client> {
   return getDb();
 }
 
+/**
+ * Insert a match row directly. Without `createdAt` the column default
+ * (`CURRENT_TIMESTAMP`, whole seconds) applies, so matches inserted by one
+ * test may or may not share a second. Pass `createdAt` (`YYYY-MM-DD HH:MM:SS`)
+ * when the result depends on the order of `created_at` (#154).
+ */
 export async function insertMatch(
   db: Client,
   names: [string, string, string, string],
   sets: [number, number],
-  createdBy: number
+  createdBy: number,
+  createdAt?: string
 ): Promise<number> {
   const res = await db.execute({
-    sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [...names, ...sets, createdBy],
+    sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+    args: [...names, ...sets, createdBy, createdAt ?? null],
   });
   return Number(res.lastInsertRowid);
 }

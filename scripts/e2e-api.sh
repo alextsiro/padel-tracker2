@@ -572,6 +572,50 @@ expect_status 200
 [ "$(json_get "j['username']")" = 'Alex' ] || fail "device token is not Alex's; body: $BODY"
 ok
 
+STEP='GET /api/devices lists the paired devices; device tokens and other users cannot manage them'
+LINK_DEVICE_TOKEN="$(json_get "j['token']")"
+request GET /api/devices
+expect_status 200
+[ "$(json_get "len(j['devices'])")" = '2' ] || fail "expected Alex's 2 paired devices; body: $BODY"
+[ "$(json_get "sorted(j['devices'][0].keys())")" = "['created_at', 'expires_at', 'id', 'last_seen_at']" ] \
+  || fail "unexpected device fields; body: $BODY"
+# The token's jti is the id of its device.
+DEVICE_ID="$(printf '%s' "$DEVICE_TOKEN" | python3 -c "import sys,json,base64; p=sys.stdin.read().split('.')[1]; print(json.loads(base64.urlsafe_b64decode(p + '=' * (-len(p) % 4)))['jti'])")"
+[ "$(json_get "any(d['id'] == '$DEVICE_ID' for d in j['devices'])")" = 'True' ] \
+  || fail "device $DEVICE_ID is not listed; body: $BODY"
+DEV_LIST="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $DEVICE_TOKEN" "$BASE/api/devices")"
+[ "$DEV_LIST" = '403' ] || fail "expected HTTP 403 for GET /api/devices with a device token, got $DEV_LIST"
+NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$BASE/api/devices")"
+[ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for GET /api/devices without a session, got $NOAUTH"
+ANA_TOKEN="$(curl -s --max-time 15 -H 'Content-Type: application/json' \
+  -d '{"email":"ana@e2e.test","password":"password123"}' "$BASE/api/auth/login" \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")" || fail 'could not log in as Ana'
+ANA_LIST="$(curl -s --max-time 15 -H "Authorization: Bearer $ANA_TOKEN" "$BASE/api/devices")"
+[ "$ANA_LIST" = '{"devices":[]}' ] || fail "Ana should see no devices; body: $ANA_LIST"
+ANA_DEL="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X DELETE -H "Authorization: Bearer $ANA_TOKEN" \
+  "$BASE/api/devices/$DEVICE_ID")"
+[ "$ANA_DEL" = '404' ] || fail "expected HTTP 404 when Ana revokes Alex's device, got $ANA_DEL"
+ok
+
+STEP='DELETE /api/devices/[id] revokes one device; the others and the session keep working'
+request DELETE "/api/devices/$DEVICE_ID"
+expect_status 200
+expect_body '"Device revoked"'
+ME_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $DEVICE_TOKEN" "$BASE/api/me")"
+[ "$ME_STATUS" = '401' ] || fail "expected HTTP 401 for /api/me with the revoked device token, got $ME_STATUS"
+SUM_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer $DEVICE_TOKEN" "$BASE/api/watch/summary")"
+[ "$SUM_STATUS" = '401' ] || fail "expected HTTP 401 for /api/watch/summary with the revoked device token, got $SUM_STATUS"
+ME="$(curl -s --max-time 15 -H "Authorization: Bearer $LINK_DEVICE_TOKEN" "$BASE/api/me")"
+printf '%s' "$ME" | grep -q "\"userId\":$ALEX_ID" || fail "the other device token stopped working; body: $ME"
+request GET /api/me
+expect_body "\"userId\":$ALEX_ID"
+request GET /api/devices
+[ "$(json_get "len(j['devices'])")" = '1' ] || fail "expected 1 device left; body: $BODY"
+[ "$(json_get "j['devices'][0]['last_seen_at'] is not None")" = 'True' ] || fail "last_seen_at not recorded; body: $BODY"
+request DELETE "/api/devices/$DEVICE_ID"
+expect_status 404
+ok
+
 STEP='CORS preflight allows the configured origin'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

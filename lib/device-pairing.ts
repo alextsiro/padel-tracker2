@@ -1,12 +1,14 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { Client } from '@libsql/client';
-import { signDeviceToken } from './auth';
+import { DEVICE_TOKEN_LIFETIME_MS, signDeviceToken } from './auth';
+import { recordDeviceStatements } from './devices';
 import { hitRateLimit } from './rate-limit';
 
 // Watch pairing with a short code (#93), the OAuth device authorization flow
 // in small: the device asks for a code (createPairing), the user approves the
 // short code while logged in (approvePairing), and the device polls until it
 // collects a long-lived token (collectDeviceToken). Tables: migration 3.
+// Each collected token is recorded as a device (lib/devices.ts, migration 5).
 
 /** Seconds a pairing stays valid. */
 export const PAIRING_EXPIRES_IN = 600;
@@ -166,8 +168,10 @@ export type CollectResult =
 
 /**
  * Hand out the device token once the pairing is approved. The token is
- * signed first and returned only if the conditional update from approved
- * to collected changed the row, so of two concurrent polls only one gets it.
+ * signed first and returned only if the write batch that records the device
+ * and marks the pairing collected changed the pairing. The batch is one
+ * transaction and both statements require the pairing to be approved, so of
+ * two concurrent polls only one gets the token and one device row is written.
  */
 export async function collectDeviceToken(
   db: Client,
@@ -186,12 +190,25 @@ export async function collectDeviceToken(
   if (row.status === 'pending') return { status: 'pending' };
 
   const username = String(row.username);
-  const token = await signDeviceToken({ userId: Number(row.user_id), username, email: String(row.email) });
-  const res = await db.execute({
-    sql: `UPDATE device_pairings SET status = 'collected'
-          WHERE id = ? AND status = 'approved' AND expires_at > ?`,
-    args: [Number(row.id), now],
-  });
-  if (res.rowsAffected !== 1) return { status: 'gone' };
+  const userId = Number(row.user_id);
+  const pairingId = Number(row.id);
+  const deviceId = randomUUID();
+  const expiresAt = now + DEVICE_TOKEN_LIFETIME_MS;
+  const token = await signDeviceToken(
+    { userId, username, email: String(row.email) },
+    { jti: deviceId, expiresAt }
+  );
+  const results = await db.batch(
+    [
+      ...recordDeviceStatements(deviceId, userId, pairingId, now, expiresAt),
+      {
+        sql: `UPDATE device_pairings SET status = 'collected'
+              WHERE id = ? AND status = 'approved' AND expires_at > ?`,
+        args: [pairingId, now],
+      },
+    ],
+    'write'
+  );
+  if (results[results.length - 1].rowsAffected !== 1) return { status: 'gone' };
   return { status: 'ok', token, username };
 }

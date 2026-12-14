@@ -36,12 +36,12 @@ class WatchSummary {
             return null;
         }
         var body = data as Dictionary;
-        var me = body.get("me");
+        var mine = body.get("me");
         var list = body.get("top");
-        if (!(me instanceof Dictionary) || !(list instanceof Array)) {
+        if (!(mine instanceof Dictionary) || !(list instanceof Array)) {
             return null;
         }
-        var meData = me as Dictionary;
+        var meData = mine as Dictionary;
         var summary = new WatchSummary();
         var rankValue = meData.get("rank");
         summary.rank = rankValue instanceof Number ? rankValue as Number : null;
@@ -83,7 +83,7 @@ class WatchSummary {
     // The summary in the API's shape, for the cache. `rank` is left out
     // while it is null.
     function toData() as Dictionary {
-        var me = {
+        var mine = {
             "played" => played,
             "wins" => wins,
             "draws" => draws,
@@ -92,13 +92,13 @@ class WatchSummary {
         } as Dictionary;
         var myRank = rank;
         if (myRank != null) {
-            me.put("rank", myRank);
+            mine.put("rank", myRank);
         }
         var list = [] as Array<Dictionary>;
         for (var i = 0; i < top.size(); i++) {
             list.add(top[i].toData());
         }
-        return {"me" => me, "top" => list} as Dictionary;
+        return {"me" => mine, "top" => list} as Dictionary;
     }
 
     // The row of `top` that is the linked player, or -1. Matches the stored

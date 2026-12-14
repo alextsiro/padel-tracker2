@@ -51,6 +51,13 @@ function listItems(): string[] {
   return [...(listbox()?.querySelectorAll('li') ?? [])].map((li) => li.textContent ?? '');
 }
 
+/** The status badges next to the input, such as `new` and `✓ linked`. */
+function badges(): string[] {
+  return [...view.container.querySelectorAll('input[role="combobox"] ~ span')].map(
+    (el) => el.textContent?.trim() ?? '',
+  );
+}
+
 function options(): HTMLElement[] {
   return [...view.container.querySelectorAll<HTMLElement>('[role="option"]')];
 }
@@ -293,7 +300,7 @@ describe('PlayerCombobox', () => {
       expect(listbox()).toBeNull();
       expect(onChange).toHaveBeenLastCalledWith({ id: null, username: 'Sam' });
       expect(input().value).toBe('Sam');
-      expect(view.container.textContent).toContain('new');
+      expect(badges()).toEqual(['new']);
     });
   });
 });

@@ -31,7 +31,8 @@ function apiClientClearsTheTokenOn401(logger as Test.Logger) as Boolean {
     PlayerCache.save([new WatchPlayer(2, "Bea")] as Array<WatchPlayer>, "ana");
     MatchQueue.put(SyncFixtures.entry("k1"));
     var counter = new CallCounter();
-    var client = new ApiClient("https://padel.example.com", counter.method(:onCall));
+    var client = new DeferredApiClient(counter.method(:onCall));
+    client.send(StatsKeys.SUMMARY_PATH);
     var result = client.handleResponse(401, {"error" => "Unauthorized"});
     Test.assertEqual(result.status, ApiStatus.UNAUTHORIZED);
     Test.assert(!TokenStore.isPaired());
@@ -65,10 +66,11 @@ function apiClientKeepsTheTokenOnOtherResponses(logger as Test.Logger) as Boolea
 (:test)
 function apiClientAppliesThe401RuleWithoutCallbackOrHandler(logger as Test.Logger) as Boolean {
     var saved = new StoredSession();
-    var client = new ApiClient("https://padel.example.com", null);
+    var client = new DeferredApiClient(null);
     Test.assert("https://padel.example.com".equals(client.baseUrl()));
     // Without a handler a 401 still clears the token and does not fail.
     TokenStore.save("test-token", "ana");
+    client.send(StatsKeys.SUMMARY_PATH);
     client.onResponse(401, null);
     Test.assert(!TokenStore.isPaired());
     saved.restore();
@@ -111,6 +113,72 @@ function apiClientIgnoresALate401AfterCancel(logger as Test.Logger) as Boolean {
     Test.assert(!TokenStore.isPaired());
     Test.assert(SummaryCache.load("ana") == null);
     cache.restore();
+    saved.restore();
+    return true;
+}
+
+(:test)
+function apiClientKeepsANewerLinkOnA401ForAnOldToken(logger as Test.Logger) as Boolean {
+    var saved = new StoredSession();
+    var cache = new StoredSummaryCache();
+    TokenStore.save("old-token", "ana");
+    var handler = new CallCounter();
+    var results = new ResultCounter();
+    var client = new DeferredApiClient(handler.method(:onCall));
+    client.get(StatsKeys.SUMMARY_PATH, results.method(:onResult));
+    // The watch is unlinked and linked to bob before the answer arrives.
+    TokenStore.save("new-token", "bob");
+    TokenStore.saveUserId(5);
+    var summary = SummaryFixtures.summary();
+    summary.savedAt = 1000;
+    SummaryCache.save(summary, "bob");
+    client.onResponse(401, {"error" => "Unauthorized"});
+    // The callback hears the 401, but bob's link and cache stay and Link
+    // watch is not opened.
+    Test.assertEqual(results.calls, 1);
+    Test.assertEqual(handler.calls, 0);
+    Test.assert("new-token".equals(TokenStore.token() as String));
+    Test.assert("bob".equals(TokenStore.username() as String));
+    var id = TokenStore.userId();
+    Test.assert(id != null);
+    Test.assertEqual(id as Number, 5);
+    Test.assert(SummaryCache.load("bob") != null);
+    cache.restore();
+    saved.restore();
+    return true;
+}
+
+(:test)
+function apiClientKeepsALinkMadeAfterARequestWithoutToken(logger as Test.Logger) as Boolean {
+    var saved = new StoredSession();
+    TokenStore.clear();
+    var handler = new CallCounter();
+    var client = new DeferredApiClient(handler.method(:onCall));
+    client.send(StatsKeys.SUMMARY_PATH);
+    // Linked while the unauthenticated request was in flight.
+    TokenStore.save("new-token", "bob");
+    client.onResponse(401, {"error" => "Unauthorized"});
+    Test.assert(TokenStore.isPaired());
+    Test.assertEqual(handler.calls, 0);
+    // A 401 that arrives while nothing is linked still opens Link watch.
+    TokenStore.clear();
+    client.send(StatsKeys.SUMMARY_PATH);
+    client.onResponse(401, {"error" => "Unauthorized"});
+    Test.assertEqual(handler.calls, 1);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function apiClientComparesTheSentTokenWithTheStoredOne(logger as Test.Logger) as Boolean {
+    var saved = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    Test.assert(ApiClient.isCurrentToken("test-token"));
+    Test.assert(!ApiClient.isCurrentToken("old-token"));
+    Test.assert(!ApiClient.isCurrentToken(null));
+    TokenStore.clear();
+    Test.assert(ApiClient.isCurrentToken("old-token"));
+    Test.assert(ApiClient.isCurrentToken(null));
     saved.restore();
     return true;
 }

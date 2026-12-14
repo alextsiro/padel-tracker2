@@ -5,7 +5,7 @@ import Toybox.Lang;
 // screen opens over it). Cancelling drops the request's callback and its
 // 401 handler (MatchSync.cancel()), so a late 401 can no longer open Link
 // watch over a match being played; the ApiClient still forgets the account
-// then, as for every 401. A match whose answer is dropped stays queued and
+// then, as for every 401 whose token is still the stored one. A match whose answer is dropped stays queued and
 // is sent again later with the same key. Holds no WatchUi code.
 class BackgroundSync {
 

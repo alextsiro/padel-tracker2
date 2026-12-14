@@ -75,6 +75,43 @@ class MatchQueue {
         }
     }
 
+    // Once, on the first app start after the update that made matches
+    // record their account (#167): binds every queued match that has no
+    // account to the account still linked (TokenStore.username(), and the
+    // user id when it is known), so matches queued by an older version go
+    // to the account that was linked when they were saved rather than to
+    // whichever account sends them first. When no account is linked they
+    // stay unbound. Returns how many matches were bound.
+    static function bindLegacyMatches() as Number {
+        if (Application.Storage.getValue(SyncKeys.LEGACY_BOUND_KEY) != null) {
+            return 0;
+        }
+        Application.Storage.setValue(SyncKeys.LEGACY_BOUND_KEY, true);
+        return bindUnbound(TokenStore.userId(), TokenStore.username());
+    }
+
+    // Binds every queued match that has no account to `userId` / `username`
+    // (QueuedMatch.bindTo() on matches with neither set). Nothing happens
+    // without a username. Returns how many matches were bound.
+    static function bindUnbound(userId as Number or Null, username as String or Null) as Number {
+        if (username == null) {
+            return 0;
+        }
+        var entries = all();
+        var bound = 0;
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries[i];
+            if (entry.accountId == null && entry.accountName == null) {
+                entry.bindTo(userId, username);
+                bound += 1;
+            }
+        }
+        if (bound > 0) {
+            write(entries);
+        }
+        return bound;
+    }
+
     // Marks the match with `key` as refused by the server.
     static function refuse(key as String, message as String or Null) as Void {
         var entry = find(key);

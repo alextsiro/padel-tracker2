@@ -45,9 +45,10 @@ class FakeMatchClient extends ApiClient {
 
     private function answer(callback as Method) as Void {
         if (_codes.size() == 0) {
-            _callback = callback;
+            begin(callback);
             return;
         }
+        begin(null);
         var code = _codes[0];
         var data = _bodies[0];
         _codes = _codes.slice(1, null);

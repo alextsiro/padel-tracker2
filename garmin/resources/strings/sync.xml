@@ -24,4 +24,7 @@
     <string id="QueueRefused">Refused</string>
     <string id="SyncQueueFull">Sync queue full. Sync first.</string>
     <string id="QueueChangePlayers">Change players</string>
+    <!-- Matches queued under another account (#156) -->
+    <string id="QueueOtherAccount">Other account</string>
+    <string id="SyncOtherAccount">Matches of another account were not sent. Discard them under Sync.</string>
 </strings>

@@ -3,11 +3,15 @@ import Toybox.Test;
 
 (:test)
 function matchPayloadBuildsTheMatchesBody(logger as Test.Logger) as Boolean {
-    var body = MatchPayload.build(SyncFixtures.entry("k1"), "ana");
+    var body = MatchPayload.build(SyncFixtures.entry("k1"), 7);
     Test.assert(body != null);
     var payload = body as Dictionary;
+    // "Me" is sent by user id only (#156): on old data a name could find a
+    // guest whose name differs only in letter case.
     var mine = payload.get("team1_player1") as Dictionary;
-    Test.assert("ana".equals(mine.get("username") as String));
+    Test.assertEqual(mine.get("userId") as Number, 7);
+    Test.assert(!mine.hasKey("username"));
+    Test.assertEqual(mine.size(), 1);
     Test.assertEqual((payload.get("team1_player2") as Dictionary).get("userId") as Number, 2);
     Test.assertEqual((payload.get("team2_player1") as Dictionary).get("userId") as Number, 3);
     Test.assert("Guest 1".equals(payload.get("team2_player2") as String));
@@ -22,7 +26,7 @@ function matchPayloadBuildsTheMatchesBody(logger as Test.Logger) as Boolean {
 function matchPayloadNeedsEveryPlayer(logger as Test.Logger) as Boolean {
     var lineup = new Lineup();
     lineup.choose(SyncKeys.PARTNER, new WatchPlayer(2, "Bea"));
-    Test.assert(MatchPayload.build(new QueuedMatch("k1", lineup, 1, 0), "ana") == null);
+    Test.assert(MatchPayload.build(new QueuedMatch("k1", lineup, 1, 0), 7) == null);
     return true;
 }
 

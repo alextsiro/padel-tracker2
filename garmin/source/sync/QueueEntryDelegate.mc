@@ -1,8 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Input on the menu of one queued match. Change players (refused matches
-// only) replaces this menu
+// Input on the menu of one queued match. Change players (refused matches of
+// the linked account only) replaces this menu
 // with the Players screen of the match (Save match sends it again); Discard
 // removes it from the queue and returns to the Sync list.
 class QueueEntryDelegate extends WatchUi.Menu2InputDelegate {
@@ -17,7 +17,8 @@ class QueueEntryDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         var entry = MatchQueue.find(_key);
-        if (id == :players && entry != null && entry.isRefused()) {
+        if (id == :players && entry != null
+                && entry.canChangePlayers(TokenStore.userId(), TokenStore.username())) {
             SyncScreens.showLineup(entry, null);
             return;
         }

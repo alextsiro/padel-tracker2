@@ -21,7 +21,7 @@ class PadelTrackerApp extends Application.AppBase {
             return [new ResumeMenu(), new ResumeMenuDelegate(stored)];
         }
         var menu = new MainMenu();
-        SyncScreens.syncInBackground(menu.method(:refresh));
+        SyncScreens.syncInBackground(menu);
         return [menu, new MainMenuDelegate(menu)];
     }
 

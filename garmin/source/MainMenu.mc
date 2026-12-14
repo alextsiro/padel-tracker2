@@ -12,6 +12,9 @@ class MainMenu extends WatchUi.Menu2 {
 
     private var _hasSync as Boolean;
 
+    // Sends queued matches while the menu shows (SyncScreens.syncInBackground).
+    var background as BackgroundSync;
+
     function initialize() {
         Menu2.initialize({:title => Rez.Strings.MenuTitle});
         addItem(new WatchUi.MenuItem(Rez.Strings.MenuNewMatch, null, :newMatch, null));
@@ -19,6 +22,7 @@ class MainMenu extends WatchUi.Menu2 {
         addItem(new WatchUi.MenuItem(Rez.Strings.MenuMyStats, null, :myStats, null));
         addItem(accountItem());
         _hasSync = false;
+        background = new BackgroundSync();
         refreshSync();
     }
 
@@ -27,6 +31,14 @@ class MainMenu extends WatchUi.Menu2 {
     function onShow() as Void {
         Menu2.onShow();
         refresh();
+    }
+
+    // Another screen opens over the menu (a match, stats, Link watch, Sync)
+    // or the app leaves it: stop the background sync, so a late 401 cannot
+    // switch that screen to Link watch.
+    function onHide() as Void {
+        background.cancel();
+        Menu2.onHide();
     }
 
     // Shows "Link watch" or "Unlink" to match the stored token, and

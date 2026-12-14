@@ -2,8 +2,8 @@ import Toybox.Lang;
 import Toybox.Test;
 
 // Run No Evil tests for MatchSync and PlayerListLoader
-// (garmin/source/sync/). Each test links the simulator as "ana" and starts
-// from an empty queue; both are put back at the end.
+// (garmin/source/sync/). Each test links the simulator as "ana" (user id 1)
+// and starts from an empty queue; both are put back at the end.
 
 (:test)
 function matchSyncSavesAQueuedMatch(logger as Test.Logger) as Boolean {
@@ -11,6 +11,7 @@ function matchSyncSavesAQueuedMatch(logger as Test.Logger) as Boolean {
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     var client = new FakeMatchClient();
     client.respondWith(201, {"message" => "Match recorded", "matchId" => 9});
@@ -20,7 +21,10 @@ function matchSyncSavesAQueuedMatch(logger as Test.Logger) as Boolean {
     Test.assertEqual(client.paths.size(), 1);
     Test.assert(SyncKeys.MATCHES_PATH.equals(client.paths[0]));
     Test.assert("k1".equals(client.keys[0] as String));
-    Test.assert("ana".equals((client.bodies[0].get("team1_player1") as Dictionary).get("username") as String));
+    // "Me" goes by the stored user id, never by name (#156).
+    var mine = client.bodies[0].get("team1_player1") as Dictionary;
+    Test.assertEqual(mine.get("userId") as Number, 1);
+    Test.assert(!mine.hasKey("username"));
     Test.assertEqual(MatchQueue.count(), 0);
     Test.assertEqual(sync.state, SyncState.DONE);
     Test.assertEqual(sync.outcome(), SyncState.OUTCOME_SAVED);
@@ -37,6 +41,7 @@ function matchSyncKeepsTheMatchWithoutConnection(logger as Test.Logger) as Boole
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     MatchQueue.put(SyncFixtures.entry("k2"));
     var client = new FakeMatchClient();
@@ -59,6 +64,7 @@ function matchSyncRetriesWithTheSameKey(logger as Test.Logger) as Boolean {
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     var client = new FakeMatchClient();
     // The first answer is lost (the server may have recorded it) ...
@@ -85,6 +91,7 @@ function matchSyncKeepsARefusedMatchWithoutRetrying(logger as Test.Logger) as Bo
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     MatchQueue.put(SyncFixtures.entry("k2"));
     var client = new FakeMatchClient();
@@ -122,6 +129,7 @@ function matchSyncRetriesServerErrorsLater(logger as Test.Logger) as Boolean {
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     var client = new FakeMatchClient();
     client.respondWith(500, {"error" => "Failed to record match"});
@@ -146,6 +154,7 @@ function matchSyncKeepsTheMatchOn401(logger as Test.Logger) as Boolean {
     var summary = new StoredSummaryCache();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     var client = new FakeMatchClient();
     PlayerCache.save([new WatchPlayer(2, "Bea")] as Array<WatchPlayer>, "ana");
@@ -179,6 +188,7 @@ function matchSyncSendsNothingWhenUnlinkedOrWithoutServer(logger as Test.Logger)
     Test.assertEqual(client.paths.size(), 0);
     Test.assertEqual(sync.outcome(), SyncState.OUTCOME_UNLINKED);
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     var noServer = new MatchSync(null, null);
     noServer.start();
     Test.assertEqual(noServer.outcome(), SyncState.OUTCOME_WAITING);
@@ -200,6 +210,7 @@ function matchSyncRefusesAMatchWithAMissingPlayer(logger as Test.Logger) as Bool
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(new QueuedMatch("k1", new Lineup(), 1, 0));
     var client = new FakeMatchClient();
     var sync = new MatchSync(client, null);
@@ -218,6 +229,7 @@ function matchSyncStopsAfterCancel(logger as Test.Logger) as Boolean {
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     MatchQueue.put(SyncFixtures.entry("k1"));
     MatchQueue.put(SyncFixtures.entry("k2"));
     // No answer yet: k1 stays in flight.
@@ -252,6 +264,7 @@ function playerListLoaderCachesTheList(logger as Test.Logger) as Boolean {
     var data = new StoredSyncData();
     data.clear();
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     var client = new FakeMatchClient();
     client.respondWith(200, {"players" => [{"id" => 2, "name" => "Bea"}]});
     Test.assert(new PlayerListLoader(client).start());
@@ -267,6 +280,7 @@ function playerListLoaderCachesTheList(logger as Test.Logger) as Boolean {
     Test.assert(!new PlayerListLoader(null).start());
     // A cancelled request does not update the cache.
     TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(1);
     PlayerCache.clear();
     var loader = new PlayerListLoader(client);
     Test.assert(loader.start());

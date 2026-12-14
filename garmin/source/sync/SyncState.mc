@@ -19,4 +19,8 @@ module SyncState {
     const OUTCOME_SAVED = 3;
     // Nothing was waiting.
     const OUTCOME_NOTHING = 4;
+    // Nothing failed, but matches of another account were not sent: they
+    // wait under Sync to be discarded. Ranked after OUTCOME_WAITING and
+    // before OUTCOME_SAVED.
+    const OUTCOME_OTHER_ACCOUNT = 5;
 }

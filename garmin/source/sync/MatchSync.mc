@@ -9,7 +9,14 @@ import Toybox.Lang;
 //   is sent;
 // - no connection, a server error, 401, or no linked account: it stays
 //   queued and the run stops, to be retried on the next app start or from
-//   "Sync (n)".
+//   "Sync (n)";
+// - it belongs to another account (QueuedMatch.isOtherAccount): it is not
+//   sent and stays under "Sync (n)" for discard; the next match is sent.
+// "Me" is sent by user id. When the id of the linked account is not stored
+// yet (a watch linked before #156, or GET /api/me failed after linking), the
+// run asks GET /api/me first (AccountIdLoader); without an id it stops and
+// the matches wait. A match with no account is bound to the linked one
+// before it is sent.
 // Holds no WatchUi code; a view draws `state` and `outcome()` and is told to
 // redraw through `onChange`.
 class MatchSync {
@@ -19,6 +26,8 @@ class MatchSync {
     // Matches saved, and refused, in this run.
     var saved as Number;
     var refused as Number;
+    // Matches of another account skipped in this run.
+    var otherAccount as Number;
     // The server's error for the last refused match.
     var lastError as String or Null;
 
@@ -30,6 +39,9 @@ class MatchSync {
     private var _waiting as Boolean;
     private var _unlinked as Boolean;
     private var _cancelled as Boolean;
+    // GET /api/me was asked in this run (once per run), and is in flight.
+    private var _askedAccount as Boolean;
+    private var _loadingAccount as Boolean;
 
     // `client` is null when no server is configured. `onChange` is called
     // with no arguments after every change of state.
@@ -39,22 +51,28 @@ class MatchSync {
         state = SyncState.IDLE;
         saved = 0;
         refused = 0;
+        otherAccount = 0;
         lastError = null;
         _keys = [] as Array<String>;
         _current = null;
         _waiting = false;
         _unlinked = false;
         _cancelled = false;
+        _askedAccount = false;
+        _loadingAccount = false;
     }
 
     // Sends every match that is waiting (refused ones are skipped).
     function start() as Void {
         saved = 0;
         refused = 0;
+        otherAccount = 0;
         lastError = null;
         _waiting = false;
         _unlinked = false;
         _cancelled = false;
+        _askedAccount = false;
+        _loadingAccount = false;
         _keys = MatchQueue.pendingKeys();
         state = SyncState.SENDING;
         notify();
@@ -71,6 +89,9 @@ class MatchSync {
         }
         if (_waiting) {
             return SyncState.OUTCOME_WAITING;
+        }
+        if (otherAccount > 0) {
+            return SyncState.OUTCOME_OTHER_ACCOUNT;
         }
         return saved > 0 ? SyncState.OUTCOME_SAVED : SyncState.OUTCOME_NOTHING;
     }
@@ -91,14 +112,20 @@ class MatchSync {
             refused += 1;
             lastError = message;
         } else {
-            if (result.status == ApiStatus.UNAUTHORIZED) {
-                // The ApiClient has cleared the token and replaced the
-                // screen with Link watch: drop the view.
-                _onChange = null;
-                _unlinked = true;
-            }
-            _waiting = true;
-            _keys = [] as Array<String>;
+            stopOnFailure(result);
+        }
+        sendNext();
+    }
+
+    // Called by the AccountIdLoader once GET /api/me answered. With the id
+    // stored, sending goes on; otherwise the run stops and the matches wait.
+    function onAccountResponse(result as ApiResult) as Void {
+        if (!_loadingAccount) {
+            return;
+        }
+        _loadingAccount = false;
+        if (TokenStore.userId() == null) {
+            stopOnFailure(result);
         }
         sendNext();
     }
@@ -124,12 +151,24 @@ class MatchSync {
         return code >= 400 && code < 500 && code != 401 && code != 408 && code != 429;
     }
 
+    // A request failed in a way a retry later may fix: keep the matches and
+    // end the run. On a 401 the ApiClient has cleared the token and replaced
+    // the screen with Link watch: drop the view.
+    private function stopOnFailure(result as ApiResult) as Void {
+        if (result.status == ApiStatus.UNAUTHORIZED) {
+            _onChange = null;
+            _unlinked = true;
+        }
+        _waiting = true;
+        _keys = [] as Array<String>;
+    }
+
     private function sendNext() as Void {
         while (!_cancelled && _keys.size() > 0) {
             var key = _keys[0];
-            _keys = _keys.slice(1, null);
             var entry = MatchQueue.find(key);
             if (entry == null || entry.isRefused()) {
+                _keys = _keys.slice(1, null);
                 continue;
             }
             var client = _client;
@@ -140,7 +179,37 @@ class MatchSync {
                 _keys = [] as Array<String>;
                 break;
             }
-            var body = MatchPayload.build(entry, username);
+            var userId = TokenStore.userId();
+            if (userId == null) {
+                if (_askedAccount) {
+                    _waiting = true;
+                    _keys = [] as Array<String>;
+                    break;
+                }
+                // Ask for the id, then come back to this match.
+                _askedAccount = true;
+                _loadingAccount = true;
+                if (new AccountIdLoader(client, method(:onAccountResponse)).start()) {
+                    return;
+                }
+                // No token: the watch is not linked.
+                _loadingAccount = false;
+                _waiting = true;
+                _unlinked = true;
+                _keys = [] as Array<String>;
+                break;
+            }
+            _keys = _keys.slice(1, null);
+            if (entry.isOtherAccount(userId, username)) {
+                otherAccount += 1;
+                continue;
+            }
+            if (entry.bindTo(userId, username)) {
+                // Bound before sending, so a lost answer cannot let it go
+                // out later as another account.
+                MatchQueue.put(entry);
+            }
+            var body = MatchPayload.build(entry, userId);
             if (body == null) {
                 // A player is missing: only a correction can fix it.
                 MatchQueue.refuse(key, null);
@@ -151,7 +220,7 @@ class MatchSync {
             client.postWithKey(SyncKeys.MATCHES_PATH, body, key, method(:onSubmitResponse));
             return;
         }
-        if (_current == null) {
+        if (_current == null && !_loadingAccount) {
             state = SyncState.DONE;
             notify();
         }

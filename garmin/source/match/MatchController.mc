@@ -138,9 +138,12 @@ class MatchController {
         return overAt == null || now - overAt >= MatchTiming.RESULT_GUARD_MS;
     }
 
-    // The match as a queued match to send, with no players picked yet.
+    // The match as a queued match to send, with no players picked yet,
+    // bound to the account linked now (none while the watch is not linked).
     function toQueued() as QueuedMatch {
-        return QueuedMatch.fromMatch(key, match);
+        var entry = QueuedMatch.fromMatch(key, match);
+        entry.bindTo(TokenStore.userId(), TokenStore.username());
+        return entry;
     }
 
     // "Save" on the result screen is done: the match has been put in

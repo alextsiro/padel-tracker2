@@ -5,6 +5,7 @@ import { freshDb } from '../helpers';
 import {
   APPROVE_RATE_LIMIT,
   CODE_RATE_LIMIT,
+  PAIRING_MIN_POLL_GAP_MS,
   USER_CODE_ALPHABET,
   approvePairing,
   collectDeviceToken,
@@ -112,6 +113,7 @@ describe('createPairing', () => {
       status: 'pending',
       created_at: NOW,
       expires_at: NOW + 600_000,
+      last_polled_at: null,
     });
     const leaked = await db.execute({
       sql: `SELECT COUNT(*) AS n FROM device_pairings WHERE device_code_hash = ? OR user_code = ?`,
@@ -139,6 +141,17 @@ describe('createPairing', () => {
     }
     expect(await createPairing(db, addr, NOW)).toEqual({ ok: false, retryAfter: expect.any(Number) });
     expect((await createPairing(db, ip(), NOW)).ok).toBe(true);
+  });
+
+  it('does not share one bucket between callers whose IP is unknown, and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < CODE_RATE_LIMIT + 5; i++) {
+      expect((await createPairing(db, null, NOW)).ok).toBe(true);
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('TRUSTED_PROXY_HOPS');
+    const { rows } = await db.execute(`SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'device-code:%'`);
+    expect(Number(rows[0].n)).toBe(0);
   });
 
   it('deletes pairings that expired more than a day ago', async () => {
@@ -181,7 +194,8 @@ describe('the pairing flow', () => {
       collectDeviceToken(db, p.device_code, NOW),
       collectDeviceToken(db, p.device_code, NOW),
     ]);
-    expect(results.map((r) => r.status).sort()).toEqual(['gone', 'ok']);
+    // The poll-pacing update lets one through; the other is told to slow down.
+    expect(results.map((r) => r.status).sort()).toEqual(['ok', 'slow_down']);
     // Only the winning poll's device is recorded.
     const ok = results.find((r) => r.status === 'ok') as { token: string };
     expect(await deviceIdsSince(before)).toEqual([decodeJwt(ok.token).jti]);
@@ -202,6 +216,36 @@ describe('the pairing flow', () => {
     expect(await collectDeviceToken(db, p.device_code, NOW)).toEqual({ status: 'gone' });
     vi.restoreAllMocks();
     expect(await deviceIdsSince(before)).toEqual([]);
+  });
+
+  it('answers a poll faster than the interval with slow_down (#110)', async () => {
+    const p = await newPairing();
+    expect(await collectDeviceToken(db, p.device_code, NOW)).toEqual({ status: 'pending' });
+    // Too soon, even once approved: nothing changes, not even the poll time.
+    expect(await collectDeviceToken(db, p.device_code, NOW + 1_000)).toEqual({ status: 'slow_down' });
+    await approvePairing(db, alex, p.user_code, NOW + 1_000);
+    expect(await collectDeviceToken(db, p.device_code, NOW + PAIRING_MIN_POLL_GAP_MS - 1)).toEqual({
+      status: 'slow_down',
+    });
+    const { rows } = await db.execute({
+      sql: `SELECT status, last_polled_at FROM device_pairings WHERE user_code = ?`,
+      args: [p.user_code],
+    });
+    expect(rows.map((r) => [r.status, Number(r.last_polled_at)])).toEqual([['approved', NOW]]);
+    // The gap is the interval less one second of grace for network jitter.
+    expect(PAIRING_MIN_POLL_GAP_MS).toBe(4_000);
+    const got = await collectDeviceToken(db, p.device_code, NOW + PAIRING_MIN_POLL_GAP_MS);
+    expect(got).toMatchObject({ status: 'ok', username: 'Alex' });
+    // A collected or expired pairing is gone however fast it is polled.
+    expect(await collectDeviceToken(db, p.device_code, NOW + PAIRING_MIN_POLL_GAP_MS)).toEqual({ status: 'gone' });
+  });
+
+  it('measures the gap from the last accepted poll, not from refused ones', async () => {
+    const p = await newPairing();
+    expect(await collectDeviceToken(db, p.device_code, NOW)).toEqual({ status: 'pending' });
+    expect(await collectDeviceToken(db, p.device_code, NOW + 3_000)).toEqual({ status: 'slow_down' });
+    expect(await collectDeviceToken(db, p.device_code, NOW + 5_000)).toEqual({ status: 'pending' });
+    expect(await collectDeviceToken(db, p.device_code, NOW + 10_000)).toEqual({ status: 'pending' });
   });
 
   it('reports an unknown device code', async () => {

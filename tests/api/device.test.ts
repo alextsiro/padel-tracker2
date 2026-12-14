@@ -8,7 +8,7 @@ import { POST as collect } from '@/app/api/device/token/route';
 import { GET as me } from '@/app/api/me/route';
 import { GET as listMatches, POST as recordMatch } from '@/app/api/matches/route';
 import { signToken } from '@/lib/auth';
-import { CODE_RATE_LIMIT, APPROVE_RATE_LIMIT } from '@/lib/device-pairing';
+import { CODE_RATE_LIMIT, APPROVE_RATE_LIMIT, PAIRING_MIN_POLL_GAP_MS } from '@/lib/device-pairing';
 import { legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
@@ -36,6 +36,12 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
+/** Moves the clock the handlers read forward by `ms`. */
+function laterBy(ms: number): void {
+  const now = Date.now() + ms;
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+}
+
 /** POST /api/device/code from a new IP, so tests do not share its rate limit. */
 async function startPairing(): Promise<{ device_code: string; user_code: string }> {
   const res = await createCode(post('/api/device/code', '', { 'x-forwarded-for': `10.1.0.${++ipCounter}` }));
@@ -61,7 +67,7 @@ afterEach(() => {
 
 describe('device pairing API', () => {
   it('runs the whole flow, and the device token works on /api/me and /api/matches', async () => {
-    const res = await createCode(post('/api/device/code', ''));
+    const res = await createCode(post('/api/device/code', '', { 'x-forwarded-for': '10.2.0.1' }));
     expect(res.status).toBe(200);
     const pairing = await res.json();
     expect(pairing).toEqual({
@@ -80,6 +86,8 @@ describe('device pairing API', () => {
     expect(approved.status).toBe(200);
     expect(await approved.json()).toEqual({ message: 'Device approved' });
 
+    // The watch waits `interval` seconds before polling again.
+    laterBy(PAIRING_MIN_POLL_GAP_MS);
     const got = await collect(post('/api/device/token', { device_code: pairing.device_code }));
     expect(got.status).toBe(200);
     const { token, username } = await got.json();
@@ -179,6 +187,40 @@ describe('device pairing API', () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
     expect(await res.json()).toEqual({ error: 'Too many requests' });
+  });
+
+  it('keys the code limit on the proxy-appended entry, not a spoofed left-most one (#110)', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
+    for (let i = 0; i < CODE_RATE_LIMIT; i++) {
+      // A different forged entry each time; the proxy appended the real peer.
+      const headers = { 'x-forwarded-for': `198.51.100.${i}, 192.0.2.60` };
+      expect((await createCode(post('/api/device/code', '', headers))).status).toBe(200);
+    }
+    const res = await createCode(post('/api/device/code', '', { 'x-forwarded-for': '203.0.113.99, 192.0.2.60' }));
+    expect(res.status).toBe(429);
+    const { rows } = await db.execute(`SELECT key, count FROM rate_limits WHERE key LIKE 'device-code:%'`);
+    expect(rows.map((r) => [r.key, Number(r.count)])).toEqual([['device-code:ip:192.0.2.60', CODE_RATE_LIMIT + 1]]);
+  });
+
+  it('does not lock everyone out when no client IP is known', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < CODE_RATE_LIMIT + 2; i++) {
+      expect((await createCode(post('/api/device/code', ''))).status).toBe(200);
+    }
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '0');
+    expect((await createCode(post('/api/device/code', '', { 'x-forwarded-for': '192.0.2.70' }))).status).toBe(200);
+  });
+
+  it('answers a poll faster than interval with 400 slow_down (#110)', async () => {
+    const p = await startPairing();
+    const first = await collect(post('/api/device/token', { device_code: p.device_code }));
+    expect(first.status).toBe(428);
+    const fast = await collect(post('/api/device/token', { device_code: p.device_code }));
+    expect(fast.status).toBe(400);
+    expect(await fast.json()).toEqual({ error: 'slow_down' });
+    laterBy(PAIRING_MIN_POLL_GAP_MS);
+    const paced = await collect(post('/api/device/token', { device_code: p.device_code }));
+    expect(paced.status).toBe(428);
   });
 
   it('rate-limits approval attempts per user with 429', async () => {

@@ -139,6 +139,8 @@ describe('getDb on an empty database', () => {
       'idx_match_players_user',
       'idx_matches_client_id',
       'idx_rate_limits_window',
+      'idx_users_guest_owner',
+      'idx_users_username',
       'idx_users_username_key',
       'idx_users_username_nocase',
     ]);
@@ -585,6 +587,7 @@ describe('versioned migrations', () => {
     [4, 'match client id'],
     [5, 'devices'],
     [6, 'pairing last poll'],
+    [7, 'guest owner'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

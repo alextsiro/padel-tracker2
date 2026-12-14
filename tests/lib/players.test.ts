@@ -9,8 +9,10 @@ import {
   guestIdExpression,
   insertGuestStatement,
   legacyNameKey,
+  lookupLegacyName,
   lookupPlayer,
   graphemeCount,
+  type NewGuest,
   nameLengthError,
   normalizeUsername,
   searchUsers,
@@ -130,14 +132,21 @@ describe('name helpers', () => {
     expect(guestEmailFor('Ann Lee!')).toBe('guest+ann-lee@players.local');
     expect(guestEmailFor('!!!')).toBe('guest+player@players.local');
   });
+
+  it('puts the owner id in the email of a guest that belongs to an account (#155)', () => {
+    expect(guestEmailFor('Ann Lee!', 7)).toBe('guest+7+ann-lee@players.local');
+    expect(guestEmailFor('Ann-Lee', 7)).toBe(guestEmailFor('Ann Lee', 7));
+    expect(guestEmailFor('!!!', 7)).toBe('guest+7+player@players.local');
+    expect(guestEmailFor('Guest 1', 7)).not.toBe(guestEmailFor('Guest 1', 8));
+  });
 });
 
 describe('findOrCreatePlayer', () => {
   it('rejects a name made only of invisible characters and creates no user (#91)', async () => {
-    await expect(findOrCreatePlayer(db, '\u200B\u200B')).rejects.toThrow(
+    await expect(findOrCreatePlayer(db, '\u200B\u200B', alexId)).rejects.toThrow(
       'Player name must be at least 2 characters'
     );
-    await expect(lookupPlayer(db, { username: '\u200C\u200D' })).rejects.toThrow(
+    await expect(lookupPlayer(db, { username: '\u200C\u200D' }, alexId)).rejects.toThrow(
       'Player name must be at least 2 characters'
     );
     const { rows } = await db.execute({
@@ -148,16 +157,16 @@ describe('findOrCreatePlayer', () => {
   });
 
   it('reuses a registered user case-insensitively', async () => {
-    const again = await findOrCreatePlayer(db, 'alex');
+    const again = await findOrCreatePlayer(db, 'alex', alexId);
     expect(again).toMatchObject({ id: alexId, created: false, username: 'Alex' });
   });
 
   it('creates a guest once and reuses it afterwards', async () => {
-    const bob = await findOrCreatePlayer(db, 'Bob');
+    const bob = await findOrCreatePlayer(db, 'Bob', alexId);
     expect(bob.created).toBe(true);
     expect(bob.id).not.toBe(alexId);
 
-    const bobAgain = await findOrCreatePlayer(db, 'BOB');
+    const bobAgain = await findOrCreatePlayer(db, 'BOB', alexId);
     expect(bobAgain).toMatchObject({ id: bob.id, created: false });
 
     const row = await db.execute({
@@ -165,25 +174,25 @@ describe('findOrCreatePlayer', () => {
       args: [bob.id],
     });
     expect(Number(row.rows[0].is_guest)).toBe(1);
-    expect(String(row.rows[0].email)).toBe('guest+bob@players.local');
+    expect(String(row.rows[0].email)).toBe(`guest+${alexId}+bob@players.local`);
   });
 
   it('normalises the name before reusing or creating a player', async () => {
-    expect(await findOrCreatePlayer(db, '  ALEX ')).toMatchObject({ id: alexId, created: false });
-    const cleo = await findOrCreatePlayer(db, '  Cleo   Day ');
+    expect(await findOrCreatePlayer(db, '  ALEX ', alexId)).toMatchObject({ id: alexId, created: false });
+    const cleo = await findOrCreatePlayer(db, '  Cleo   Day ', alexId);
     expect(cleo).toMatchObject({ username: 'Cleo Day', created: true });
-    expect(await findOrCreatePlayer(db, 'cleo day')).toMatchObject({ id: cleo.id, created: false });
+    expect(await findOrCreatePlayer(db, 'cleo day', alexId)).toMatchObject({ id: cleo.id, created: false });
   });
 
   it('rejects names that are too short or too long', async () => {
-    await expect(findOrCreatePlayer(db, ' a ')).rejects.toThrow('at least 2');
-    await expect(findOrCreatePlayer(db, 'x'.repeat(41))).rejects.toThrow('at most 40');
+    await expect(findOrCreatePlayer(db, ' a ', alexId)).rejects.toThrow('at least 2');
+    await expect(findOrCreatePlayer(db, 'x'.repeat(41), alexId)).rejects.toThrow('at most 40');
   });
 
   it('falls back to the email owner when the guest email collides', async () => {
     // "Jo-Jo" and "Jo Jo" are different usernames with the same guest email slug.
-    const first = await findOrCreatePlayer(db, 'Jo-Jo');
-    const second = await findOrCreatePlayer(db, 'Jo Jo');
+    const first = await findOrCreatePlayer(db, 'Jo-Jo', alexId);
+    const second = await findOrCreatePlayer(db, 'Jo Jo', alexId);
     expect(second).toMatchObject({ id: first.id, created: false });
   });
 });
@@ -208,13 +217,13 @@ describe('lookupPlayer', () => {
 
   it('finds existing users by name or id without writing anything', async () => {
     const before = await userCount();
-    expect(await lookupPlayer(db, ' alex ')).toEqual({
+    expect(await lookupPlayer(db, { username: ' alex ' }, alexId)).toEqual({
       player: { id: alexId, username: 'Alex', is_guest: 0 },
     });
-    expect(await lookupPlayer(db, { userId: alexId, username: 'Other' })).toMatchObject({
+    expect(await lookupPlayer(db, { userId: alexId, username: 'Other' }, alexId)).toMatchObject({
       player: { id: alexId },
     });
-    expect(await lookupPlayer(db, { userId: 99999, username: 'alex' })).toMatchObject({
+    expect(await lookupPlayer(db, { userId: 99999, username: 'alex' }, alexId)).toMatchObject({
       player: { id: alexId },
     });
     expect(await userCount()).toBe(before);
@@ -222,35 +231,35 @@ describe('lookupPlayer', () => {
 
   it('returns an unknown name as a new guest without creating it', async () => {
     const before = await userCount();
-    expect(await lookupPlayer(db, '  Brand   New ')).toEqual({
-      guest: { username: 'Brand New', email: 'guest+brand-new@players.local' },
+    expect(await lookupPlayer(db, '  Brand   New ', alexId)).toEqual({
+      guest: { username: 'Brand New', email: `guest+${alexId}+brand-new@players.local`, ownerId: alexId },
     });
     expect(await findUserByUsername(db, 'Brand New')).toBeNull();
     expect(await userCount()).toBe(before);
   });
 
   it('falls back to the owner of a colliding guest email', async () => {
-    const owner = await findOrCreatePlayer(db, 'Mo-Mo');
-    expect(await lookupPlayer(db, 'Mo Mo')).toMatchObject({ player: { id: owner.id } });
+    const owner = await findOrCreatePlayer(db, 'Mo-Mo', alexId);
+    expect(await lookupPlayer(db, 'Mo Mo', alexId)).toMatchObject({ player: { id: owner.id } });
   });
 
   it('rejects missing input and invalid names', async () => {
-    await expect(lookupPlayer(db, null)).rejects.toThrow('Player is required');
-    await expect(lookupPlayer(db, { userId: 99999 })).rejects.toThrow('userId or username');
-    await expect(lookupPlayer(db, 'x')).rejects.toThrow('at least 2');
-    await expect(lookupPlayer(db, 'x'.repeat(41))).rejects.toThrow('at most 40');
+    await expect(lookupPlayer(db, null, alexId)).rejects.toThrow('Player is required');
+    await expect(lookupPlayer(db, { userId: 99999 }, alexId)).rejects.toThrow('userId or username');
+    await expect(lookupPlayer(db, 'x', alexId)).rejects.toThrow('at least 2');
+    await expect(lookupPlayer(db, 'x'.repeat(41), alexId)).rejects.toThrow('at most 40');
   });
 });
 
 describe('insertGuestStatement and guestIdExpression', () => {
-  async function idOf(guest: { username: string; email: string }): Promise<number | null> {
+  async function idOf(guest: NewGuest): Promise<number | null> {
     const expr = guestIdExpression(guest);
     const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
     return rows[0].id === null ? null : Number(rows[0].id);
   }
 
   it('creates the guest, and the expression finds it', async () => {
-    const guest = { username: 'Fresh Guest', email: guestEmailFor('Fresh Guest') };
+    const guest = { username: 'Fresh Guest', email: guestEmailFor('Fresh Guest'), ownerId: null };
     expect(await idOf(guest)).toBeNull();
     await db.execute(await insertGuestStatement(guest));
     const created = await findUserByUsername(db, 'fresh guest');
@@ -259,14 +268,14 @@ describe('insertGuestStatement and guestIdExpression', () => {
   });
 
   it('does nothing when the name or guest email was taken in the meantime', async () => {
-    const guest = { username: 'Late Guest', email: guestEmailFor('Late Guest') };
+    const guest = { username: 'Late Guest', email: guestEmailFor('Late Guest', alexId), ownerId: alexId };
     const statement = await insertGuestStatement(guest);
-    const other = await findOrCreatePlayer(db, 'LATE GUEST');
+    const other = await findOrCreatePlayer(db, 'LATE GUEST', alexId);
     const result = await db.execute(statement);
     expect(result.rowsAffected).toBe(0);
     expect(await idOf(guest)).toBe(other.id);
 
-    const emailOnly = { username: 'Late-Guest', email: guestEmailFor('Late-Guest') };
+    const emailOnly = { username: 'Late-Guest', email: guestEmailFor('Late-Guest', alexId), ownerId: alexId };
     const result2 = await db.execute(await insertGuestStatement(emailOnly));
     expect(result2.rowsAffected).toBe(0);
     expect(await idOf(emailOnly)).toBe(other.id);
@@ -275,42 +284,42 @@ describe('insertGuestStatement and guestIdExpression', () => {
 
 describe('searchUsers', () => {
   it('matches a substring case-insensitively, exact and prefix matches first', async () => {
-    await findOrCreatePlayer(db, 'Alexandra');
-    await findOrCreatePlayer(db, 'Kalex');
-    const found = await searchUsers(db, 'ALEX');
+    await findOrCreatePlayer(db, 'Alexandra', alexId);
+    await findOrCreatePlayer(db, 'Kalex', alexId);
+    const found = await searchUsers(db, 'ALEX', 20, alexId);
     expect(found.map((u) => u.username)).toEqual(['Alex', 'Alexandra', 'Kalex']);
   });
 
   it('lists users alphabetically for an empty query and clamps the limit', async () => {
-    const all = await searchUsers(db, '');
+    const all = await searchUsers(db, '', 20, alexId);
     expect(all.length).toBeGreaterThan(1);
-    expect(await searchUsers(db, '', 0)).toHaveLength(1);
+    expect(await searchUsers(db, '', 0, alexId)).toHaveLength(1);
   });
 
   it('treats _ and % in the query as literal characters, not wildcards', async () => {
-    await findOrCreatePlayer(db, 'Ann_Lee');
-    await findOrCreatePlayer(db, 'Top 10% Club');
-    await findOrCreatePlayer(db, 'Back\\Slash');
+    await findOrCreatePlayer(db, 'Ann_Lee', alexId);
+    await findOrCreatePlayer(db, 'Top 10% Club', alexId);
+    await findOrCreatePlayer(db, 'Back\\Slash', alexId);
 
-    const underscore = await searchUsers(db, '_', 50);
+    const underscore = await searchUsers(db, '_', 50, alexId);
     expect(underscore.map((u) => u.username)).toEqual(['Ann_Lee']);
 
-    const percent = await searchUsers(db, '%', 50);
+    const percent = await searchUsers(db, '%', 50, alexId);
     expect(percent.map((u) => u.username)).toEqual(['Top 10% Club']);
 
-    const backslash = await searchUsers(db, '\\', 50);
+    const backslash = await searchUsers(db, '\\', 50, alexId);
     expect(backslash.map((u) => u.username)).toEqual(['Back\\Slash']);
 
     // An underscore must not stand in for another character.
-    expect(await searchUsers(db, 'Ann_', 50)).toHaveLength(1);
-    expect(await searchUsers(db, 'Al_x', 50)).toEqual([]);
+    expect(await searchUsers(db, 'Ann_', 50, alexId)).toHaveLength(1);
+    expect(await searchUsers(db, 'Al_x', 50, alexId)).toEqual([]);
   });
 
   it('ranks a literal prefix match containing a wildcard character first', async () => {
-    await findOrCreatePlayer(db, 'Zed_One');
-    await findOrCreatePlayer(db, 'AZed_Two');
-    await findOrCreatePlayer(db, 'ZedXOne');
-    const found = await searchUsers(db, 'zed_', 50);
+    await findOrCreatePlayer(db, 'Zed_One', alexId);
+    await findOrCreatePlayer(db, 'AZed_Two', alexId);
+    await findOrCreatePlayer(db, 'ZedXOne', alexId);
+    const found = await searchUsers(db, 'zed_', 50, alexId);
     expect(found.map((u) => u.username)).toEqual(['Zed_One', 'AZed_Two']);
   });
 });
@@ -337,8 +346,8 @@ describe('Unicode-aware name key', () => {
   });
 
   it('stores the key on every guest created', async () => {
-    const created = await findOrCreatePlayer(db, '  Øystein   BERG ');
-    await db.execute(await insertGuestStatement({ username: 'Çağla', email: guestEmailFor('Çağla') }));
+    const created = await findOrCreatePlayer(db, '  Øystein   BERG ', alexId);
+    await db.execute(await insertGuestStatement({ username: 'Çağla', email: guestEmailFor('Çağla'), ownerId: null }));
     const { rows } = await db.execute({
       sql: `SELECT username, username_key FROM users WHERE username IN ('Øystein BERG', 'Çağla') ORDER BY id`,
       args: [],
@@ -356,16 +365,19 @@ describe('Unicode-aware name key', () => {
   });
 
   it('reuses the registered user instead of creating a guest', async () => {
-    expect(await findOrCreatePlayer(db, 'émile')).toMatchObject({ id: emileId, created: false });
-    expect(await lookupPlayer(db, 'émile')).toEqual({
+    expect(await findOrCreatePlayer(db, 'émile', alexId)).toMatchObject({ id: emileId, created: false });
+    expect(await lookupPlayer(db, { username: 'émile' }, alexId)).toEqual({
+      player: { id: emileId, username: 'Émile', is_guest: 0 },
+    });
+    expect(await lookupLegacyName(db, 'émile')).toEqual({
       player: { id: emileId, username: 'Émile', is_guest: 0 },
     });
   });
 
   it('does not create a guest for a name whose key is taken', async () => {
-    const statement = await insertGuestStatement({ username: 'émile', email: guestEmailFor('émile') });
+    const statement = await insertGuestStatement({ username: 'émile', email: guestEmailFor('émile'), ownerId: null });
     expect((await db.execute(statement)).rowsAffected).toBe(0);
-    const expr = guestIdExpression({ username: 'émile', email: guestEmailFor('émile') });
+    const expr = guestIdExpression({ username: 'émile', email: guestEmailFor('émile'), ownerId: null });
     const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
     expect(Number(rows[0].id)).toBe(emileId);
   });
@@ -373,16 +385,16 @@ describe('Unicode-aware name key', () => {
   it('picks the lowest id when several users share a key, in every lookup', async () => {
     const [lowest] = twinIds;
     expect(await findUserByUsername(db, 'øRjAn')).toMatchObject({ id: lowest });
-    expect(await findOrCreatePlayer(db, 'ØRJAN')).toMatchObject({ id: lowest, created: false });
-    expect(await lookupPlayer(db, { username: 'ørjan' })).toMatchObject({ player: { id: lowest } });
-    const expr = guestIdExpression({ username: 'ØRJAN', email: guestEmailFor('ØRJAN') });
+    expect(await findOrCreatePlayer(db, 'ØRJAN', alexId)).toMatchObject({ id: lowest, created: false });
+    expect(await lookupPlayer(db, { username: 'ørjan' }, alexId)).toMatchObject({ player: { id: lowest } });
+    const expr = guestIdExpression({ username: 'ØRJAN', email: guestEmailFor('ØRJAN'), ownerId: null });
     const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
     expect(Number(rows[0].id)).toBe(lowest);
   });
 
   it('finds an exact key match in search, even for a non-ASCII case variant', async () => {
     // LIKE folds only ASCII, so "émile" is no substring of "Émile" for SQLite.
-    const found = await searchUsers(db, 'émile', 50);
+    const found = await searchUsers(db, 'émile', 50, alexId);
     expect(found.map((u) => u.id)).toEqual([emileId]);
   });
 
@@ -393,5 +405,129 @@ describe('Unicode-aware name key', () => {
         args: [],
       })
     ).rejects.toThrow('users.username_key is required');
+  });
+});
+
+// #155: guests belong to the account that created them, so every account
+// has its own "Guest 1", and a guest name never finds a registered account.
+describe('guests scoped to their creator (#155)', () => {
+  let beaId: number;
+  let legacyGuestId: number;
+
+  async function addUser(username: string, email: string, isGuest: 0 | 1): Promise<number> {
+    const res = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', ?)`,
+      args: [username, legacyNameKey(username), email, isGuest],
+    });
+    return Number(res.lastInsertRowid);
+  }
+
+  beforeAll(async () => {
+    beaId = await addUser('Bea', 'bea@test.com', 0);
+    // A guest from before #155: no owner, shared by name.
+    legacyGuestId = await addUser('Old Guest', guestEmailFor('Old Guest'), 1);
+  });
+
+  it("gives two accounts' 'Guest 1' two different players", async () => {
+    const alexGuest = await findOrCreatePlayer(db, 'Guest 1', alexId);
+    const beaGuest = await findOrCreatePlayer(db, 'Guest 1', beaId);
+    expect(alexGuest).toMatchObject({ username: 'Guest 1', is_guest: 1, created: true });
+    expect(beaGuest).toMatchObject({ username: 'Guest 1', is_guest: 1, created: true });
+    expect(beaGuest.id).not.toBe(alexGuest.id);
+
+    expect(await lookupPlayer(db, 'guest 1', alexId)).toMatchObject({ player: { id: alexGuest.id } });
+    expect(await lookupPlayer(db, ' GUEST   1', beaId)).toMatchObject({ player: { id: beaGuest.id } });
+
+    const { rows } = await db.execute({
+      sql: `SELECT id, guest_owner_id, email FROM users WHERE id IN (?, ?) ORDER BY id`,
+      args: [alexGuest.id, beaGuest.id],
+    });
+    expect(rows.map((r) => [Number(r.guest_owner_id), String(r.email)])).toEqual([
+      [alexId, `guest+${alexId}+guest-1@players.local`],
+      [beaId, `guest+${beaId}+guest-1@players.local`],
+    ]);
+  });
+
+  it('keeps "Ann Lee" and "Ann-Lee" one guest within an account, separate across accounts', async () => {
+    const first = await findOrCreatePlayer(db, 'Ann Lee', alexId);
+    expect(await findOrCreatePlayer(db, 'Ann-Lee', alexId)).toMatchObject({ id: first.id, created: false });
+    expect(await lookupPlayer(db, 'ann-lee', alexId)).toMatchObject({ player: { id: first.id } });
+    const other = await findOrCreatePlayer(db, 'Ann-Lee', beaId);
+    expect(other.created).toBe(true);
+    expect(other.id).not.toBe(first.id);
+  });
+
+  it('never resolves a plain guest name to a registered account', async () => {
+    const account = await addUser('Guest 2', 'guest2-person@test.com', 0);
+    expect(await lookupPlayer(db, 'Guest 2', alexId)).toEqual({
+      guest: { username: 'Guest 2', email: guestEmailFor('Guest 2', alexId), ownerId: alexId },
+    });
+    // A name typed as { username } still finds the registered account.
+    expect(await lookupPlayer(db, { username: 'guest 2' }, alexId)).toMatchObject({ player: { id: account } });
+    expect(await findOrCreatePlayer(db, 'Guest 2', alexId)).toMatchObject({ id: account, created: false });
+  });
+
+  it("never finds another account's guest, by name or by id", async () => {
+    const beaGuest = await findOrCreatePlayer(db, 'Only Bea', beaId);
+    expect(await lookupPlayer(db, 'Only Bea', alexId)).toMatchObject({ guest: { ownerId: alexId } });
+    expect(await lookupPlayer(db, { username: 'Only Bea' }, alexId)).toMatchObject({ guest: { ownerId: alexId } });
+    await expect(lookupPlayer(db, { userId: beaGuest.id }, alexId)).rejects.toThrow('userId or username');
+    // With a name as well, the id is ignored and the name resolves for the caller.
+    expect(await lookupPlayer(db, { userId: beaGuest.id, username: 'Only Bea' }, alexId)).toMatchObject({
+      guest: { ownerId: alexId },
+    });
+    // The owner may use its own guest's id.
+    expect(await lookupPlayer(db, { userId: beaGuest.id }, beaId)).toMatchObject({ player: { id: beaGuest.id } });
+    // The global legacy lookup ignores guests that belong to an account.
+    expect(await findUserByUsername(db, 'Only Bea')).toBeNull();
+    expect(await lookupLegacyName(db, 'Only Bea')).toMatchObject({ guest: { ownerId: null } });
+  });
+
+  it('finds a guest from before #155 by id only, and the legacy lookup by name', async () => {
+    expect(await lookupPlayer(db, { userId: legacyGuestId }, alexId)).toMatchObject({
+      player: { id: legacyGuestId },
+    });
+    expect(await lookupPlayer(db, 'Old Guest', alexId)).toMatchObject({ guest: { ownerId: alexId } });
+    expect(await lookupPlayer(db, { username: 'Old Guest' }, alexId)).toMatchObject({ guest: { ownerId: alexId } });
+    expect(await lookupLegacyName(db, 'old guest')).toMatchObject({ player: { id: legacyGuestId } });
+    // By unowned guest email too ("Old-Guest" has the same slug).
+    expect(await lookupLegacyName(db, 'Old-Guest')).toMatchObject({ player: { id: legacyGuestId } });
+  });
+
+  it("creates and finds each owner's guest with the statement and the id expression", async () => {
+    const forAlex: NewGuest = { username: 'Pat Doe', email: guestEmailFor('Pat Doe', alexId), ownerId: alexId };
+    const forBea: NewGuest = { username: 'Pat Doe', email: guestEmailFor('Pat Doe', beaId), ownerId: beaId };
+    expect((await db.execute(await insertGuestStatement(forAlex))).rowsAffected).toBe(1);
+    expect((await db.execute(await insertGuestStatement(forBea))).rowsAffected).toBe(1);
+    expect((await db.execute(await insertGuestStatement(forBea))).rowsAffected).toBe(0);
+
+    const ids: number[] = [];
+    for (const guest of [forAlex, forBea]) {
+      const expr = guestIdExpression(guest);
+      const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+      ids.push(Number(rows[0].id));
+    }
+    expect(ids[0]).not.toBe(ids[1]);
+    const { rows } = await db.execute({
+      sql: `SELECT guest_owner_id FROM users WHERE id IN (?, ?) ORDER BY id`,
+      args: ids,
+    });
+    expect(rows.map((r) => Number(r.guest_owner_id))).toEqual([alexId, beaId]);
+  });
+
+  it("leaves other accounts' guests out of search", async () => {
+    await findOrCreatePlayer(db, 'Searchable Guest', beaId);
+    expect(await searchUsers(db, 'Searchable', 50, alexId)).toEqual([]);
+    expect((await searchUsers(db, 'Searchable', 50, beaId)).map((u) => u.username)).toEqual(['Searchable Guest']);
+    const all = (await searchUsers(db, '', 50, alexId)).map((u) => u.username);
+    expect(all).toContain('Old Guest');
+    expect(all).toContain('Bea');
+    expect(all).not.toContain('Searchable Guest');
+  });
+
+  it('reports a guest that could not be created', async () => {
+    // A registered account holding the guest email blocks the insert.
+    await addUser('Blocker', guestEmailFor('Blocked Name', alexId), 0);
+    await expect(findOrCreatePlayer(db, 'Blocked Name', alexId)).rejects.toThrow();
   });
 });

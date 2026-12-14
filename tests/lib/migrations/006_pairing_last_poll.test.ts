@@ -26,10 +26,11 @@ afterEach(() => {
   db.close();
 });
 
-async function freshSchema(): Promise<string[]> {
+/** The schema of a new database after `list` (by default every migration). */
+async function freshSchema(list = migrations): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), 'padel-006-fresh-'));
   const fresh = createClient({ url: `file:${join(dir, 'test.db')}` });
-  await runMigrations(fresh, migrations);
+  await runMigrations(fresh, list);
   const schema = await schemaSnapshot(fresh);
   fresh.close();
   return schema;
@@ -42,7 +43,7 @@ describe('migration 006: pairing last poll', () => {
   });
 
   it('adds a null last_polled_at to existing pairings on a version 5 database', async () => {
-    expect(await runMigrations(db, migrations)).toEqual([6]);
+    expect(await runMigrations(db, migrations)).toEqual(migrations.slice(5).map((m) => m.version));
     const { rows } = await db.execute(`SELECT user_code, last_polled_at FROM device_pairings`);
     expect(rows.map((r) => [r.user_code, r.last_polled_at])).toEqual([['ABCDEF', null]]);
     expect(await schemaSnapshot(db)).toEqual(await freshSchema());
@@ -62,7 +63,7 @@ describe('migration 006: pairing last poll', () => {
     } finally {
       other.close();
     }
-    expect(await schemaSnapshot(db)).toEqual(await freshSchema());
+    expect(await schemaSnapshot(db)).toEqual(await freshSchema(migrations.slice(0, 6)));
   });
 
   it('surfaces an ALTER failure that is not a concurrent add', async () => {

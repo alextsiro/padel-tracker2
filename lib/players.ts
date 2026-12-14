@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import bcrypt from 'bcryptjs';
-import type { Client, InStatement } from '@libsql/client';
+import type { Client, InStatement, InValue, Row } from '@libsql/client';
 import { legacyNameKey, nameLengthError, normalizeUsername } from './name-length';
 
 // The pure name rules live in lib/name-length.ts so Client Components can use
@@ -19,15 +19,52 @@ export type PlayerRef = {
   is_guest?: number | boolean;
 };
 
-export function guestEmailFor(username: string): string {
+/**
+ * The synthetic email of a guest player. Guests created by an account
+ * (`ownerId`, #155) get `guest+<ownerId>+<slug>@players.local`, so each
+ * account's "Guest 1" is its own row; guests without an owner (created by the
+ * legacy match backfill, or before #155) keep `guest+<slug>@players.local`.
+ * The slug is the lower-cased name with every run of other characters than
+ * a-z and 0-9 turned into one hyphen, so "Ann Lee" and "Ann-Lee" are one guest
+ * of the same owner. A slug never contains `+`, so the two forms never clash.
+ */
+export function guestEmailFor(username: string, ownerId: number | null = null): string {
   const slug =
     username
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'player';
-  return `guest+${slug}@players.local`;
+  const local = ownerId == null ? `guest+${slug}` : `guest+${ownerId}+${slug}`;
+  return `${local}@${GUEST_EMAIL_DOMAIN}`;
 }
 
+/** The email domain of every guest player; reserved, so no account can use it. */
+export const GUEST_EMAIL_DOMAIN = 'players.local';
+
+/**
+ * True for an address on the guest domain, ignoring case and surrounding
+ * spaces. Registration refuses these (#179): an account holding a guest's
+ * address would make creating that guest fail.
+ */
+export function isGuestEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith(`@${GUEST_EMAIL_DOMAIN}`);
+}
+
+const PLAYER_COLUMNS = `id, username, COALESCE(is_guest, 0) as is_guest`;
+
+function toPlayerRef(row: Row): PlayerRef {
+  return {
+    id: Number(row.id),
+    username: String(row.username),
+    is_guest: Number(row.is_guest),
+  };
+}
+
+/**
+ * The user without a guest owner (a registered account or a guest from
+ * before #155) whose name key matches, lowest id first. Guests that belong
+ * to an account are never found by this global lookup.
+ */
 export async function findUserByUsername(
   db: Client,
   username: string
@@ -36,17 +73,12 @@ export async function findUserByUsername(
   if (!name) return null;
 
   const { rows } = await db.execute({
-    sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
-          FROM users WHERE username_key = ? ORDER BY id LIMIT 1`,
+    sql: `SELECT ${PLAYER_COLUMNS}
+          FROM users WHERE username_key = ? AND guest_owner_id IS NULL ORDER BY id LIMIT 1`,
     args: [legacyNameKey(name)],
   });
 
-  if (rows.length === 0) return null;
-  return {
-    id: Number(rows[0].id),
-    username: String(rows[0].username),
-    is_guest: Number(rows[0].is_guest),
-  };
+  return rows.length === 0 ? null : toPlayerRef(rows[0]);
 }
 
 export async function findUserById(
@@ -54,15 +86,41 @@ export async function findUserById(
   userId: number
 ): Promise<PlayerRef | null> {
   const { rows } = await db.execute({
-    sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest FROM users WHERE id = ?`,
+    sql: `SELECT ${PLAYER_COLUMNS} FROM users WHERE id = ?`,
     args: [userId],
   });
-  if (rows.length === 0) return null;
-  return {
-    id: Number(rows[0].id),
-    username: String(rows[0].username),
-    is_guest: Number(rows[0].is_guest),
-  };
+  return rows.length === 0 ? null : toPlayerRef(rows[0]);
+}
+
+/**
+ * SQL condition, with `viewerId` as its one argument, for the users an
+ * account may pick as players: everyone except the guests of other accounts.
+ */
+const VISIBLE_TO = `(guest_owner_id IS NULL OR guest_owner_id = ?)`;
+
+/** The user with this id, unless it is a guest of another account than `viewerId`. */
+async function findVisibleUserById(
+  db: Client,
+  userId: number,
+  viewerId: number
+): Promise<PlayerRef | null> {
+  const { rows } = await db.execute({
+    sql: `SELECT ${PLAYER_COLUMNS} FROM users WHERE id = ? AND ${VISIBLE_TO}`,
+    args: [userId, viewerId],
+  });
+  return rows.length === 0 ? null : toPlayerRef(rows[0]);
+}
+
+/** The registered account (not a guest) with this name key, lowest id first. */
+async function findAccountByName(db: Client, name: string): Promise<PlayerRef | null> {
+  const { rows } = await db.execute({
+    sql: `SELECT ${PLAYER_COLUMNS}
+          FROM users
+          WHERE username_key = ? AND COALESCE(is_guest, 0) = 0 AND guest_owner_id IS NULL
+          ORDER BY id LIMIT 1`,
+    args: [legacyNameKey(name)],
+  });
+  return rows.length === 0 ? null : toPlayerRef(rows[0]);
 }
 
 /** Normalise a player name and check its length; throws a user-facing error. */
@@ -73,145 +131,154 @@ function checkedPlayerName(username: string): string {
   return name;
 }
 
-/** Find an existing user by name key (lowest id first), or create a guest player. */
-export async function findOrCreatePlayer(
-  db: Client,
-  username: string
-): Promise<PlayerRef & { created: boolean }> {
-  const name = checkedPlayerName(username);
-
-  const existing = await findUserByUsername(db, name);
-  if (existing) {
-    return { ...existing, created: false };
-  }
-
-  const hashed = await bcrypt.hash(randomUUID(), 10);
-  const email = guestEmailFor(name);
-
-  try {
-    const result = await db.execute({
-      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,
-      args: [name, legacyNameKey(name), email, hashed],
-    });
-    return {
-      id: Number(result.lastInsertRowid),
-      username: name,
-      is_guest: 1,
-      created: true,
-    };
-  } catch {
-    // Race or email collision — retry lookup
-    const again = await findUserByUsername(db, name);
-    if (again) return { ...again, created: false };
-
-    const byEmail = await db.execute({
-      sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest FROM users WHERE email = ?`,
-      args: [email],
-    });
-    if (byEmail.rows.length > 0) {
-      return {
-        id: Number(byEmail.rows[0].id),
-        username: String(byEmail.rows[0].username),
-        is_guest: Number(byEmail.rows[0].is_guest),
-        created: false,
-      };
-    }
-    throw new Error(`Could not create player "${name}"`);
-  }
-}
-
 /** A guest player that does not exist yet and still has to be created. */
-export type NewGuest = { username: string; email: string };
+export type NewGuest = {
+  username: string;
+  email: string;
+  /** The account the guest belongs to; null only for the legacy backfill. */
+  ownerId: number | null;
+};
 
 /** Result of looking up a player slot without writing anything. */
 export type PlayerLookup = { player: PlayerRef } | { guest: NewGuest };
 
-async function lookupPlayerByName(db: Client, username: string): Promise<PlayerLookup> {
-  const name = checkedPlayerName(username);
-
-  const existing = await findUserByUsername(db, name);
-  if (existing) return { player: existing };
-
-  // Same fallback as findOrCreatePlayer(): a guest email that is already
-  // taken resolves to the user who owns it.
-  const email = guestEmailFor(name);
+/**
+ * The guest called `name` among the guests of `ownerId` (null: the guests
+ * without an owner and, as before #155, any other user without one), found
+ * by name key first, then by guest email, so "Ann Lee" and "Ann-Lee" are one
+ * guest. Unknown names come back as a guest to create.
+ */
+async function lookupGuest(db: Client, name: string, ownerId: number | null): Promise<PlayerLookup> {
+  const email = guestEmailFor(name, ownerId);
   const { rows } = await db.execute({
-    sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest FROM users WHERE email = ?`,
-    args: [email],
+    sql: `SELECT ${PLAYER_COLUMNS}
+          FROM users
+          WHERE guest_owner_id IS ? AND (username_key = ? OR email = ?)
+          ORDER BY CASE WHEN username_key = ? THEN 0 ELSE 1 END, id
+          LIMIT 1`,
+    args: [ownerId, legacyNameKey(name), email, legacyNameKey(name)],
   });
-  if (rows.length > 0) {
-    return {
-      player: {
-        id: Number(rows[0].id),
-        username: String(rows[0].username),
-        is_guest: Number(rows[0].is_guest),
-      },
-    };
-  }
-
-  return { guest: { username: name, email } };
+  if (rows.length > 0) return { player: toPlayerRef(rows[0]) };
+  return { guest: { username: name, email, ownerId } };
 }
 
 /**
- * Resolve a player slot without creating a guest. A valid `userId` wins;
- * otherwise the name is matched by its key (lowest id first), then by guest email. An
- * unknown name comes back as a `guest` to create later with
+ * Resolve a player slot of a match recorded (or edited) by `ownerId`,
+ * without creating a guest:
+ *
+ * - `{ userId }`: that user, unless it is a guest of another account; an
+ *   unknown or hidden id falls back to `username` when one is given.
+ * - `{ username }` (the web form and other clients typing a name): the
+ *   registered account with that name, else the caller's own guest.
+ * - a plain string (the watch's "Guest 1" to "Guest 3"): always a guest
+ *   name, so only the caller's own guests; it never resolves to a registered
+ *   account or to another account's guest (#155).
+ *
+ * Names match by their key (lowest id first), guests also by guest email. An
+ * unknown name comes back as a `guest` of `ownerId` to create later with
  * `insertGuestStatement()`, for example inside the same write batch that uses it.
  */
 export async function lookupPlayer(
   db: Client,
-  input: PlayerInput | string | null | undefined
+  input: PlayerInput | string | null | undefined,
+  ownerId: number
 ): Promise<PlayerLookup> {
   if (input == null) {
     throw new Error('Player is required');
   }
 
   if (typeof input === 'string') {
-    return lookupPlayerByName(db, input);
+    return lookupGuest(db, checkedPlayerName(input), ownerId);
   }
 
   if (typeof input.userId === 'number' && Number.isFinite(input.userId)) {
-    const byId = await findUserById(db, input.userId);
+    const byId = await findVisibleUserById(db, input.userId, ownerId);
     if (byId) return { player: byId };
   }
 
   if (input.username) {
-    return lookupPlayerByName(db, input.username);
+    const name = checkedPlayerName(input.username);
+    const account = await findAccountByName(db, name);
+    if (account) return { player: account };
+    return lookupGuest(db, name, ownerId);
   }
 
   throw new Error('Player must include userId or username');
 }
 
 /**
- * Statement that creates the guest unless a user with the same name or guest
- * email exists by then (another request may have created it meanwhile), so it
- * never fails on the UNIQUE constraints.
+ * Resolve a free-text name of a legacy match for the backfill, the way names
+ * resolved before #155: any user without a guest owner by name key (lowest id
+ * first), then by unowned guest email; an unknown name comes back as a guest
+ * without an owner. Guests that belong to an account are never matched.
+ */
+export async function lookupLegacyName(db: Client, username: string): Promise<PlayerLookup> {
+  const name = checkedPlayerName(username);
+  const existing = await findUserByUsername(db, name);
+  if (existing) return { player: existing };
+  return lookupGuest(db, name, null);
+}
+
+/**
+ * Statement that creates the guest unless its owner has a guest with the
+ * same name key or guest email by then (another request may have created it
+ * meanwhile), so it never fails on the unique email or username index.
  */
 export async function insertGuestStatement(guest: NewGuest): Promise<InStatement> {
   const hashed = await bcrypt.hash(randomUUID(), 10);
   const key = legacyNameKey(guest.username);
   return {
-    sql: `INSERT INTO users (username, username_key, email, password, is_guest)
-          SELECT ?, ?, ?, ?, 1
+    sql: `INSERT INTO users (username, username_key, email, password, is_guest, guest_owner_id)
+          SELECT ?, ?, ?, ?, 1, ?
           WHERE NOT EXISTS (
-            SELECT 1 FROM users WHERE username_key = ? OR email = ?
+            SELECT 1 FROM users WHERE guest_owner_id IS ? AND (username_key = ? OR email = ?)
           )`,
-    args: [guest.username, key, guest.email, hashed, key, guest.email],
+    args: [guest.username, key, guest.email, hashed, guest.ownerId, guest.ownerId, key, guest.email],
   };
 }
 
 /**
  * SQL expression (with its args) for the id of a guest's user row, found the
- * same way as `lookupPlayer()`: by name first, then by guest email.
+ * same way as `lookupPlayer()`: among its owner's rows, by name first, then
+ * by guest email.
  */
-export function guestIdExpression(guest: NewGuest): { sql: string; args: string[] } {
+export function guestIdExpression(guest: NewGuest): { sql: string; args: InValue[] } {
   return {
     sql: `COALESCE(
-            (SELECT id FROM users WHERE username_key = ? ORDER BY id LIMIT 1),
-            (SELECT id FROM users WHERE email = ?)
+            (SELECT id FROM users WHERE guest_owner_id IS ? AND username_key = ? ORDER BY id LIMIT 1),
+            (SELECT id FROM users WHERE guest_owner_id IS ? AND email = ?)
           )`,
-    args: [legacyNameKey(guest.username), guest.email],
+    args: [guest.ownerId, legacyNameKey(guest.username), guest.ownerId, guest.email],
   };
+}
+
+/**
+ * Find a player by name for `ownerId` the way a `{ username }` slot resolves
+ * (a registered account, else the caller's own guest), or create the
+ * caller's guest. The insert and the read-back run in one write batch, so a
+ * concurrent request creating the same guest yields the same row.
+ */
+export async function findOrCreatePlayer(
+  db: Client,
+  username: string,
+  ownerId: number
+): Promise<PlayerRef & { created: boolean }> {
+  const found = await lookupPlayer(db, { username }, ownerId);
+  if ('player' in found) return { ...found.player, created: false };
+
+  const { guest } = found;
+  const id = guestIdExpression(guest);
+  const [inserted, selected] = await db.batch(
+    [
+      await insertGuestStatement(guest),
+      { sql: `SELECT ${PLAYER_COLUMNS} FROM users WHERE id = ${id.sql}`, args: id.args },
+    ],
+    'write'
+  );
+  if (selected.rows.length === 0) {
+    throw new Error(`Could not create player "${guest.username}"`);
+  }
+  return { ...toPlayerRef(selected.rows[0]), created: inserted.rowsAffected > 0 };
 }
 
 export type PlayerInput =
@@ -223,10 +290,15 @@ function escapeLike(term: string): string {
   return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
+/**
+ * Players whose name contains `query` (all players when it is blank), as
+ * `viewerId` may pick them: guests of other accounts are left out (#155).
+ */
 export async function searchUsers(
   db: Client,
   query: string,
-  limit = 20
+  limit: number,
+  viewerId: number
 ): Promise<PlayerRef[]> {
   const q = normalizeUsername(query);
   const capped = Math.min(Math.max(limit, 1), 50);
@@ -234,8 +306,9 @@ export async function searchUsers(
   if (!q) {
     const { rows } = await db.execute({
       sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
-            FROM users ORDER BY username COLLATE NOCASE ASC LIMIT ?`,
-      args: [capped],
+            FROM users WHERE ${VISIBLE_TO}
+            ORDER BY username COLLATE NOCASE ASC LIMIT ?`,
+      args: [viewerId, capped],
     });
     return rows.map((r) => ({
       id: Number(r.id),
@@ -248,14 +321,14 @@ export async function searchUsers(
   const { rows } = await db.execute({
     sql: `SELECT id, username, COALESCE(is_guest, 0) as is_guest
           FROM users
-          WHERE username LIKE ? ESCAPE '\\' COLLATE NOCASE OR username_key = ?
+          WHERE (username LIKE ? ESCAPE '\\' COLLATE NOCASE OR username_key = ?) AND ${VISIBLE_TO}
           ORDER BY
             CASE WHEN username_key = ? THEN 0
                  WHEN LOWER(username) LIKE LOWER(?) ESCAPE '\\' THEN 1
                  ELSE 2 END,
             username COLLATE NOCASE ASC
           LIMIT ?`,
-    args: [`%${escaped}%`, legacyNameKey(q), legacyNameKey(q), `${escaped}%`, capped],
+    args: [`%${escaped}%`, legacyNameKey(q), viewerId, legacyNameKey(q), `${escaped}%`, capped],
   });
 
   return rows.map((r) => ({

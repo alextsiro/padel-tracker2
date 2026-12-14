@@ -4,13 +4,13 @@ import { withAuth } from '@/lib/middleware';
 import { findOrCreatePlayer, normalizeUsername, searchUsers } from '@/lib/players';
 
 export async function GET(req: NextRequest) {
-  return withAuth(req, async () => {
+  return withAuth(req, async (_req, user) => {
     const q = req.nextUrl.searchParams.get('q') ?? '';
     const limitParam = req.nextUrl.searchParams.get('limit');
     const limit = limitParam ? parseInt(limitParam, 10) : 20;
 
     const db = await getDb();
-    const users = await searchUsers(db, q, Number.isFinite(limit) ? limit : 20);
+    const users = await searchUsers(db, q, Number.isFinite(limit) ? limit : 20, user.userId);
 
     return NextResponse.json({
       users: users.map((u) => ({
@@ -22,9 +22,12 @@ export async function GET(req: NextRequest) {
   });
 }
 
-/** Find or create a player by username (guest account if new). */
+/**
+ * Find a player by username (a registered account, else one of the caller's
+ * own guests), or create a guest that belongs to the caller.
+ */
 export async function POST(req: NextRequest) {
-  return withAuth(req, async () => {
+  return withAuth(req, async (_req, user) => {
     let body: unknown;
     try {
       body = await req.json();
@@ -46,7 +49,7 @@ export async function POST(req: NextRequest) {
 
     try {
       const db = await getDb();
-      const player = await findOrCreatePlayer(db, username);
+      const player = await findOrCreatePlayer(db, username, user.userId);
       return NextResponse.json(
         {
           id: player.id,

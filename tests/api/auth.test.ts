@@ -7,6 +7,8 @@ import { POST as register } from '@/app/api/auth/register/route';
 import { POST as login } from '@/app/api/auth/login/route';
 import { POST as logout } from '@/app/api/auth/logout/route';
 import { verifyToken } from '@/lib/auth';
+import { recordMatch } from '@/lib/matches';
+import { guestEmailFor } from '@/lib/players';
 
 // Register hashes passwords at bcrypt cost 12; at cost 4 the parallel
 // registrations here stay well inside the timeout on a busy machine (#122).
@@ -219,6 +221,196 @@ describe('POST /api/auth/register', () => {
     expect(await userRow('guest+guesty@players.local')).toBeUndefined();
     const { rows } = await db.execute({ sql: 'SELECT username_key FROM users WHERE id = ?', args: [guestId] });
     expect(rows[0].username_key).toBe('guesty');
+  });
+
+  it("does not claim or count another account's guest with the same name (#155)", async () => {
+    const owner = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+      args: ['Watcher', 'watcher', 'watcher@test.com', 'x'],
+    });
+    const ownerId = Number(owner.lastInsertRowid);
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest, guest_owner_id)
+            VALUES (?, ?, ?, ?, 1, ?)`,
+      args: ['Guest 1', 'guest 1', `guest+${ownerId}+guest-1@players.local`, 'x', ownerId],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+
+    // Exactly the guest's name: a new account, the guest stays as it is.
+    const res = await register(
+      post('/api/auth/register', { username: 'Guest 1', email: 'guest1-person@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.userId).not.toBe(guestId);
+    expect(Number((await userRow('guest1-person@test.com')).is_guest)).toBe(0);
+    const { rows } = await db.execute({
+      sql: 'SELECT username, email, is_guest, guest_owner_id FROM users WHERE id = ?',
+      args: [guestId],
+    });
+    expect(rows[0]).toMatchObject({
+      username: 'Guest 1',
+      email: `guest+${ownerId}+guest-1@players.local`,
+      is_guest: 1,
+      guest_owner_id: ownerId,
+    });
+
+    // The account now holds the name.
+    const again = await register(
+      post('/api/auth/register', { username: 'guest 1', email: 'guest1-other@test.com', password: 'secret1' })
+    );
+    expect(again.status).toBe(409);
+  });
+
+  it('refuses email addresses on the guest domain, in any case (#179)', async () => {
+    const addUser = async (name: string) =>
+      Number(
+        (
+          await db.execute({
+            sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'x', 0)`,
+            args: [name, name.toLowerCase(), `${name.toLowerCase()}@test.com`],
+          })
+        ).lastInsertRowid
+      );
+    const [victim, p2, p3] = [await addUser('Victim'), await addUser('Vp2'), await addUser('Vp3')];
+    const squatted = guestEmailFor('Guest 1', victim);
+    expect(squatted).toBe(`guest+${victim}+guest-1@players.local`);
+
+    for (const email of [squatted, 'X@Players.Local', ' someone@PLAYERS.LOCAL ']) {
+      const res = await register(post('/api/auth/register', { username: 'Squatter', email, password: 'secret1' }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Email addresses at players.local are reserved for guest players' });
+    }
+    expect((await db.execute({ sql: 'SELECT id FROM users WHERE username = ?', args: ['Squatter'] })).rows).toEqual([]);
+
+    // A normal address still works, and a look-alike domain is not the guest one.
+    const ok = await register(
+      post('/api/auth/register', { username: 'Squatter', email: 'squatter@players.local.example', password: 'secret1' })
+    );
+    expect(ok.status).toBe(201);
+
+    // The victim's "Guest 1" still records.
+    const match = await recordMatch(
+      db,
+      {
+        team1_player1: { userId: victim },
+        team1_player2: 'Guest 1',
+        team2_player1: { userId: p2 },
+        team2_player2: { userId: p3 },
+        team1Sets: 2,
+        team2Sets: 0,
+      },
+      victim
+    );
+    expect(match.players[1].username).toBe('Guest 1');
+    expect(await userRow(squatted)).toMatchObject({ username: 'Guest 1', is_guest: 1 });
+  });
+
+  it('refuses the name of a shared guest that several accounts played with (#155)', async () => {
+    const ids: number[] = [];
+    for (const name of ['Rec One', 'Rec Two', 'Rec Mate', 'Rec Opp']) {
+      const res = await db.execute({
+        sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'x', 0)`,
+        args: [name, name.toLowerCase(), `${name.toLowerCase().replace(' ', '.')}@test.com`],
+      });
+      ids.push(Number(res.lastInsertRowid));
+    }
+    const [one, two, mate, opp] = ids;
+    // A guest from before #155: no owner, recorded by two accounts.
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'x', 1)`,
+      args: ['Shared Gee', 'shared gee', 'guest+shared-gee@players.local'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+    for (const creator of [one, two]) {
+      await recordMatch(
+        db,
+        {
+          team1_player1: { userId: creator },
+          team1_player2: { userId: guestId },
+          team2_player1: { userId: mate },
+          team2_player2: { userId: opp },
+          team1Sets: 1,
+          team2Sets: 0,
+        },
+        creator
+      );
+    }
+
+    const res = await register(
+      post('/api/auth/register', { username: 'shared gee', email: 'sharedgee@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/guest player that several accounts have played with/);
+    expect(await userRow('guest+shared-gee@players.local')).toMatchObject({ id: guestId, is_guest: 1 });
+    expect(await userRow('sharedgee@test.com')).toBeUndefined();
+
+    // A guest only one account played with is still claimed (#87).
+    const single = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'x', 1)`,
+      args: ['Solo Gee', 'solo gee', 'guest+solo-gee@players.local'],
+    });
+    const singleId = Number(single.lastInsertRowid);
+    for (let i = 0; i < 2; i++) {
+      await recordMatch(
+        db,
+        {
+          team1_player1: { userId: one },
+          team1_player2: { userId: singleId },
+          team2_player1: { userId: mate },
+          team2_player2: { userId: opp },
+          team1Sets: 1,
+          team2Sets: 0,
+        },
+        one
+      );
+    }
+    const claim = await register(
+      post('/api/auth/register', { username: 'Solo Gee', email: 'sologee@test.com', password: 'secret1' })
+    );
+    expect(claim.status).toBe(201);
+    expect((await claim.json()).userId).toBe(singleId);
+  });
+
+  it('returns 409 when the guest becomes shared between the check and the claim', async () => {
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'x', 1)`,
+      args: ['Racy Gee', 'racy gee', 'guest+racy-gee@players.local'],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+    const original = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation(async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('UPDATE users SET username')) {
+        // Two accounts record matches with the guest in the meantime.
+        const ids: number[] = [];
+        for (let i = 0; i < 4; i++) {
+          const r = await original({
+            sql: `INSERT INTO users (username, username_key, email, password) VALUES (?, ?, ?, 'x')`,
+            args: [`Racer ${i}`, `racer ${i}`, `racer${i}@test.com`],
+          });
+          ids.push(Number(r.lastInsertRowid));
+        }
+        for (const creator of [ids[0], ids[1]]) {
+          const m = await original({
+            sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by)
+                  VALUES ('a', 'b', 'c', 'd', 1, 0, ?)`,
+            args: [creator],
+          });
+          await original({
+            sql: `INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, 1, 1)`,
+            args: [Number(m.lastInsertRowid), guestId],
+          });
+        }
+      }
+      return original(stmt);
+    });
+    const res = await register(
+      post('/api/auth/register', { username: 'Racy Gee', email: 'racygee@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(409);
+    vi.restoreAllMocks();
+    expect(await userRow('guest+racy-gee@players.local')).toMatchObject({ id: guestId, is_guest: 1 });
   });
 
   it('lets only one of two simultaneous registrations claim the same guest', async () => {

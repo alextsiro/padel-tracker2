@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { getDb } from '@/lib/db';
 import { getJwtSecret, signToken } from '@/lib/auth';
-import { legacyNameKey, nameLengthError, normalizeUsername } from '@/lib/players';
+import { GUEST_EMAIL_DOMAIN, isGuestEmail, legacyNameKey, nameLengthError, normalizeUsername } from '@/lib/players';
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,6 +44,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
     }
 
+    // Guest players get synthetic addresses on this domain. An account
+    // holding one would block that guest from ever being created (#179).
+    if (isGuestEmail(email)) {
+      return NextResponse.json(
+        { error: `Email addresses at ${GUEST_EMAIL_DOMAIN} are reserved for guest players` },
+        { status: 400 }
+      );
+    }
+
     // Fail on a misconfigured secret before writing, so no account is
     // created for a request that then returns 500.
     getJwtSecret();
@@ -61,10 +70,13 @@ export async function POST(req: NextRequest) {
     // Names match by the same Unicode-aware key as every player lookup
     // (legacyNameKey), so "émile" is taken when "Émile" exists. Any full
     // account with the key blocks the name; otherwise the lowest-id guest
-    // with it is claimed, the same user a match lookup would pick.
+    // with it is claimed. Guests that belong to an account (#155) are
+    // neither: they never block a name and are never claimed, so
+    // registering as "Guest 1" does not take over anyone's guest matches.
     const usernameKey = legacyNameKey(username);
     const usernameTaken = await db.execute({
-      sql: `SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE username_key = ? ORDER BY id`,
+      sql: `SELECT id, COALESCE(is_guest, 0) as is_guest, ${RECORDERS} AS recorders FROM users u
+            WHERE username_key = ? AND guest_owner_id IS NULL ORDER BY id`,
       args: [usernameKey],
     });
 
@@ -72,6 +84,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Username or email already taken' }, { status: 409 });
     }
     const guestToClaim = usernameTaken.rows.length > 0 ? Number(usernameTaken.rows[0].id) : null;
+    // A guest from before #155 that several accounts recorded matches with
+    // is shared (the watch's "Guest 1" was one guest for everybody). Claiming
+    // it would hand one person everyone's guest matches, so the name is
+    // refused instead; a guest only one account played with can still be
+    // claimed (#87).
+    if (guestToClaim != null && Number(usernameTaken.rows[0].recorders) > 1) {
+      return NextResponse.json({ error: SHARED_GUEST_ERROR }, { status: 409 });
+    }
 
     const hashedPassword = await bcrypt.hash(password, 12);
     let userId: number;
@@ -92,9 +112,10 @@ export async function POST(req: NextRequest) {
       try {
         result = await db.execute({
           sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
-                WHERE id = ? AND is_guest = 1
+                WHERE id = ? AND is_guest = 1 AND guest_owner_id IS NULL
+                  AND ${RECORDERS_OF_ID} <= 1
                   AND NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?)`,
-          args: [username, usernameKey, email, hashedPassword, userId, email, userId],
+          args: [username, usernameKey, email, hashedPassword, userId, userId, email, userId],
         });
       } catch (error) {
         if (isUsernameUniqueViolation(error)) {
@@ -114,7 +135,8 @@ export async function POST(req: NextRequest) {
         sql: `INSERT INTO users (username, username_key, email, password, is_guest)
               SELECT ?, ?, ?, ?, 0
               WHERE NOT EXISTS (
-                SELECT 1 FROM users WHERE username_key = ? OR LOWER(email) = LOWER(?)
+                SELECT 1 FROM users
+                WHERE (username_key = ? AND guest_owner_id IS NULL) OR LOWER(email) = LOWER(?)
               )`,
         args: [username, usernameKey, email, hashedPassword, usernameKey, email],
       });
@@ -140,6 +162,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
+
+/** How many accounts recorded matches that the user `u.id` played in. */
+const RECORDERS = `(SELECT COUNT(DISTINCT m.created_by)
+                    FROM match_players mp JOIN matches m ON m.id = mp.match_id
+                    WHERE mp.user_id = u.id)`;
+
+/** The same count for the user whose id is the next argument. */
+const RECORDERS_OF_ID = `(SELECT COUNT(DISTINCT m.created_by)
+                          FROM match_players mp JOIN matches m ON m.id = mp.match_id
+                          WHERE mp.user_id = ?)`;
+
+const SHARED_GUEST_ERROR =
+  'This name belongs to a guest player that several accounts have played with, so it cannot be registered. Choose another username';
 
 /** True for SQLite's UNIQUE constraint error on users.username. */
 function isUsernameUniqueViolation(error: unknown): boolean {

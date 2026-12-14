@@ -5,6 +5,7 @@ import { devicePairing } from './003_device_pairing';
 import { matchClientId } from './004_match_client_id';
 import { devices } from './005_devices';
 import { pairingLastPoll } from './006_pairing_last_poll';
+import { guestOwner } from './007_guest_owner';
 
 /**
  * Every schema migration, in version order. Add a new migration as the next
@@ -19,6 +20,7 @@ export const migrations: readonly Migration[] = [
   matchClientId,
   devices,
   pairingLastPoll,
+  guestOwner,
 ];
 
 export type { Migration } from './types';

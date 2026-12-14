@@ -3,7 +3,7 @@ import {
   guestIdExpression,
   insertGuestStatement,
   legacyNameKey,
-  lookupPlayer,
+  lookupLegacyName,
   normalizeUsername,
   type NewGuest,
   type PlayerLookup,
@@ -234,10 +234,14 @@ function legacySlots(m: UnlinkedMatch): LegacySlot[] {
   ].map((slot) => ({ ...slot, key: legacyNameKey(slot.name) }));
 }
 
-/** Every user by legacyNameKey(username); when several share a key, the lowest id wins. */
+/**
+ * Every user without a guest owner by legacyNameKey(username); when several
+ * share a key, the lowest id wins. Legacy matches name players globally, so
+ * guests that belong to an account (#155) never take their names.
+ */
 async function usersByLegacyKey(db: Client): Promise<Map<string, PlayerRef>> {
   const byKey = new Map<string, PlayerRef>();
-  const { rows: users } = await db.execute(`SELECT id, username FROM users ORDER BY id`);
+  const { rows: users } = await db.execute(`SELECT id, username FROM users WHERE guest_owner_id IS NULL ORDER BY id`);
   for (const u of users) {
     const key = legacyNameKey(String(u.username));
     if (!byKey.has(key)) byKey.set(key, { id: Number(u.id), username: String(u.username) });
@@ -285,8 +289,9 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
     ];
 
     // Resolve every slot before writing anything. A name with no user yet
-    // goes through lookupPlayer(), which checks it with the player name rules
-    // and finds an existing user by name or guest email, but creates nothing.
+    // goes through lookupLegacyName(), which checks it with the player name
+    // rules and finds an existing user without a guest owner by name or guest
+    // email, but creates nothing. New guests get no owner.
     const targets = new Map<string, PlayerLookup>();
     const guestsByEmail = new Map<string, NewGuest>();
     try {
@@ -294,7 +299,7 @@ export async function backfillMatchPlayers(db: Client): Promise<number> {
         const key = legacyNameKey(slot.name);
         if (targets.has(key)) continue;
         const known = byKey.get(key);
-        let target: PlayerLookup = known ? { player: known } : await lookupPlayer(db, slot.name);
+        let target: PlayerLookup = known ? { player: known } : await lookupLegacyName(db, slot.name);
         if ('guest' in target) {
           // Two names with one guest email (e.g. "Ann-Marie" and "Ann Marie")
           // are one guest, as findOrCreatePlayer() would make them.
@@ -672,8 +677,9 @@ export type WatchPlayer = { id: number; name: string };
  * most matches with the caller (as partner or opponent), then the rest by the
  * number of matches they played; ties go to the name (case-insensitive),
  * then the id. Users without matches, guests included, fill any remaining
- * places. Only matches linked through match_players count; legacy matches
- * the backfill could not link name no user, so cannot be picked by id.
+ * places. Guests of other accounts are left out (#155): they are not the
+ * caller's to pick. Only matches linked through match_players count; legacy
+ * matches the backfill could not link name no user, so cannot be picked by id.
  */
 export async function getWatchPlayers(db: Client, userId: number): Promise<WatchPlayer[]> {
   const { rows } = await db.execute({
@@ -684,10 +690,10 @@ export async function getWatchPlayers(db: Client, userId: number): Promise<Watch
                   WHERE o.user_id = u.id) AS together,
                  (SELECT COUNT(*) FROM match_players mp WHERE mp.user_id = u.id) AS played
           FROM users u
-          WHERE u.id != ?
+          WHERE u.id != ? AND (u.guest_owner_id IS NULL OR u.guest_owner_id = ?)
           ORDER BY together DESC, played DESC, u.username COLLATE NOCASE, u.id
           LIMIT ?`,
-    args: [userId, userId, WATCH_PLAYERS],
+    args: [userId, userId, userId, WATCH_PLAYERS],
   });
   return rows.map((r) => ({ id: Number(r.id), name: watchName(String(r.username)) }));
 }

@@ -108,17 +108,18 @@ const SLOT_POSITIONS = [
 /**
  * Look up the four players without writing anything, check they are four
  * different people, and build the guest inserts and per-slot SQL values that
- * recordMatch() and updateMatch() put in their write batch. Throws
- * `MatchInputError` for bad players.
+ * recordMatch() and updateMatch() put in their write batch. Names resolve
+ * for `ownerId`, the user recording the match, and new guests belong to that
+ * user (#155). Throws `MatchInputError` for bad players.
  */
-async function resolveSlots(db: Client, input: MatchInput): Promise<ResolvedSlots> {
+async function resolveSlots(db: Client, input: MatchInput, ownerId: number): Promise<ResolvedSlots> {
   let slots: PlayerLookup[];
   try {
     slots = await Promise.all([
-      lookupPlayer(db, input.team1_player1),
-      lookupPlayer(db, input.team1_player2),
-      lookupPlayer(db, input.team2_player1),
-      lookupPlayer(db, input.team2_player2),
+      lookupPlayer(db, input.team1_player1, ownerId),
+      lookupPlayer(db, input.team1_player2, ownerId),
+      lookupPlayer(db, input.team2_player1, ownerId),
+      lookupPlayer(db, input.team2_player2, ownerId),
     ]);
   } catch (err) {
     throw new MatchInputError(err instanceof Error ? err.message : 'Invalid player');
@@ -162,7 +163,7 @@ export async function recordMatch(
   createdBy: number,
   clientId: string | null = null
 ): Promise<RecordedMatch> {
-  const { guestInserts, ids, names } = await resolveSlots(db, input);
+  const { guestInserts, ids, names } = await resolveSlots(db, input, createdBy);
 
   // One write batch runs as a single transaction: if any statement fails,
   // the new guests and the match row are rolled back too. It also stays on
@@ -337,7 +338,7 @@ export async function updateMatch(
   const access = await checkMatchOwner(db, matchId, userId);
   if (access !== 'ok') return { status: access };
 
-  const { guestInserts, ids, names } = await resolveSlots(db, input);
+  const { guestInserts, ids, names } = await resolveSlots(db, input, userId);
 
   // The links take their match id from a lookup that also checks the owner,
   // so if the match was deleted (or changed hands) after the check above,

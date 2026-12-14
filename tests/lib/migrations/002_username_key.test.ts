@@ -81,7 +81,7 @@ describe('migration 002: username key', () => {
       ['ÉMILE', 'émile'],
     ]);
     expect(await findUserByUsername(db, 'émile')).toMatchObject({ id: first });
-    expect(await findOrCreatePlayer(db, 'ÉMILE')).toMatchObject({ id: first, created: false });
+    expect(await findOrCreatePlayer(db, 'ÉMILE', first)).toMatchObject({ id: first, created: false });
   });
 
   it('fills keys in several batches for many users', async () => {

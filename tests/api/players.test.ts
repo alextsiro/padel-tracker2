@@ -1,10 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import { GET } from '@/app/api/players/[id]/route';
 import { signToken } from '@/lib/auth';
-import { findOrCreatePlayer } from '@/lib/players';
 import { computeLeaderboard } from '@/lib/stats';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
@@ -22,7 +21,7 @@ beforeAll(async () => {
   );
   ids.Alex = Number(res.lastInsertRowid);
   for (const name of ['Bob', 'Cara', 'Dana', 'Idle']) {
-    ids[name] = (await findOrCreatePlayer(db, name)).id;
+    ids[name] = (await sharedPlayer(db, name)).id;
   }
   const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
   const matchId = await insertMatch(db, names, [2, 1], ids.Alex, SAME_SECOND);

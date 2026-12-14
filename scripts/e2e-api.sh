@@ -516,6 +516,39 @@ for path in /api/watch/summary /api/watch/players; do
 done
 ok
 
+STEP="two accounts' plain \"Guest 1\" are two different players; other accounts' guests stay hidden (#155)"
+request POST /api/matches "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":\"Guest 1\",\"team2_player1\":{\"userId\":$BOB_ID},\"team2_player2\":{\"userId\":$CARA_ID},\"team1_sets\":2,\"team2_sets\":0}"
+expect_status 201
+ALEX_GUEST1="$(json_get "j['players'][1]['id']")"
+[ "$(json_get "j['players'][1]['username']")" = 'Guest 1' ] || fail "expected Alex's Guest 1; body: $BODY"
+eve_post_match() {
+  local out
+  out="$(curl -s -X POST -H "Authorization: Bearer $EVE_TOKEN" -H 'Content-Type: application/json' \
+    -d "$1" -w '\n%{http_code}' --max-time 15 "$BASE/api/matches")" || fail "POST /api/matches as Eve: no response (curl exit $?)"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
+eve_post_match "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":\"guest 1\",\"team2_player1\":\"Guest 2\",\"team2_player2\":\"Guest 3\",\"team1_sets\":0,\"team2_sets\":2}"
+expect_status 201
+EVE_GUEST1="$(json_get "j['players'][1]['id']")"
+[ "$EVE_GUEST1" != "$ALEX_GUEST1" ] || fail "Eve's Guest 1 is Alex's Guest 1 ($ALEX_GUEST1); body: $BODY"
+# Alex's guest Bob cannot be picked by id from Eve's account.
+eve_post_match "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$BOB_ID},\"team2_player1\":\"Guest 2\",\"team2_player2\":\"Guest 3\",\"team1_sets\":0,\"team2_sets\":2}"
+expect_status 400
+request GET /api/leaderboard
+expect_status 200
+GUEST1_ROWS="$(json_get "sorted((e['user_id'], e['matches_played']) for e in j['leaderboard'] if e['player_name'].lower() == 'guest 1')")"
+[ "$GUEST1_ROWS" = "$(python3 -c "print(sorted([($ALEX_GUEST1, 1), ($EVE_GUEST1, 1)]))")" ] \
+  || fail "expected two \"Guest 1\" rows (any case) with one match each, got $GUEST1_ROWS; body: $BODY"
+EVE_SEARCH="$(curl -s -H "Authorization: Bearer $EVE_TOKEN" --max-time 15 "$BASE/api/users?q=guest")"
+printf '%s' "$EVE_SEARCH" | python3 -c "import sys,json; ids=[u['id'] for u in json.load(sys.stdin)['users']]; sys.exit(0 if $EVE_GUEST1 in ids and $ALEX_GUEST1 not in ids else 1)" \
+  || fail "Eve's search should list her Guest 1 only; body: $EVE_SEARCH"
+# Guest addresses are reserved, so nobody can squat Alex's guest email (#179).
+request POST /api/auth/register "{\"username\":\"Squatter\",\"email\":\"guest+$ALEX_ID+guest-2@Players.Local\",\"password\":\"password123\"}"
+expect_status 400
+expect_body 'reserved for guest players'
+ok
+
 STEP='device pairing: code, pending, approve, token once'
 request POST /api/device/code
 expect_status 200

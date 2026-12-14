@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
-import { findOrCreatePlayer } from '../../lib/players';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import { backfillMatchPlayers, computeLeaderboard, type LeaderboardEntry } from '../../lib/stats';
 
 // Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
@@ -20,7 +19,7 @@ const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 beforeAll(async () => {
   db = await freshDb();
-  creator = (await findOrCreatePlayer(db, 'AtoCreator')).id;
+  creator = (await sharedPlayer(db, 'AtoCreator')).id;
   // A 1-character name in the second slot: the first slot would be linked
   // before the bad slot is reached if the match were written slot by slot.
   shortMatch = await insertMatch(db, ['AtoAnn', 'X', 'AtoBen', 'AtoCid'], [2, 1], creator);

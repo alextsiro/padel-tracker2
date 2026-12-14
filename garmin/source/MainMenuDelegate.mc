@@ -23,9 +23,7 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         }
         if (item.getId() == :account) {
             if (TokenStore.isPaired()) {
-                TokenStore.clear();
-                SummaryCache.clear();
-                _menu.refresh();
+                UnlinkConfirmationDelegate.open(_menu.method(:refresh));
             } else {
                 new LinkWatchScreen(_menu.method(:refresh)).open();
             }

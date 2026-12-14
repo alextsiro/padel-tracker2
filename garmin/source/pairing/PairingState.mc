@@ -21,4 +21,6 @@ module PairingState {
     const NO_CONNECTION = 7;
     // The server answered with an unexpected status or body.
     const ERROR = 8;
+    // POST /api/device/code answered 429: too many codes from this network.
+    const RATE_LIMITED = 9;
 }

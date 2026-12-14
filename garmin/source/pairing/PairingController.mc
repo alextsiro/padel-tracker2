@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.Time;
 import Toybox.Timer;
 
 // Drives a PairingFlow: sends its requests through an ApiClient, polls on a
@@ -35,13 +36,19 @@ class PairingController {
     }
 
     function onCodeResponse(result as ApiResult) as Void {
-        flow.onCodeResponse(result);
+        flow.onCodeResponse(result, Time.now().value());
         schedulePoll();
         notify();
     }
 
-    // Timer callback: asks the server whether the code was approved.
+    // Timer callback: asks the server whether the code was approved, unless
+    // the code has expired meanwhile.
     function poll() as Void {
+        if (flow.expireIfDue(Time.now().value())) {
+            // The timer does not repeat; it is released on cancel().
+            notify();
+            return;
+        }
         var body = flow.tokenRequestBody();
         var client = _client;
         if (body != null && client != null) {

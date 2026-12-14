@@ -57,6 +57,9 @@ class LinkWatchView extends WatchUi.View {
         if (state == PairingState.NO_CONNECTION) {
             return load(Rez.Strings.LinkNoConnection);
         }
+        if (state == PairingState.RATE_LIMITED) {
+            return load(Rez.Strings.LinkRateLimited);
+        }
         if (state == PairingState.ERROR) {
             return load(Rez.Strings.LinkError);
         }

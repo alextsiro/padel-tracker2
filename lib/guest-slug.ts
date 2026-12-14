@@ -7,9 +7,11 @@ import { createHash } from 'crypto';
  * and "й" as "и". A letter maps to the empty string when it has no sound of
  * its own (Cyrillic hard and soft signs).
  *
- * The table must only grow: changing an existing entry changes the guest
- * email of names that use it, and those guests would then be found by name
- * key only.
+ * Entries must never change or be removed, only be added: a guest's email
+ * is permanent once created, and changing an entry (or the folding or hash in
+ * guestSlug()) would give names that use it another email, so their guests
+ * would then be found by name key only. tests/lib/guest-slug.test.ts pins
+ * exact slugs for this reason.
  */
 const LATIN: Readonly<Record<string, string>> = {
   // Latin letters without a decomposition.
@@ -31,9 +33,11 @@ const LETTER_DIGIT_OR_SYMBOL = /[\p{L}\p{N}\p{S}]/u;
 /**
  * The name in lower case with accents and other combining marks removed
  * (NFKD), as an array of code points, so "É" becomes "e" and "ώ" becomes "ω".
+ * It is lower-cased again after NFKD because compatibility forms can fold to
+ * upper-case letters ("ℌ" to "H", math bold "𝐍" to "N").
  */
 function foldedChars(name: string): string[] {
-  return Array.from(name.toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, ''));
+  return Array.from(name.toLowerCase().normalize('NFKD').toLowerCase().replace(/\p{M}+/gu, ''));
 }
 
 /** Turn every run of non-alphanumeric characters into one hyphen and trim them. */

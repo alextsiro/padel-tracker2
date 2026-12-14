@@ -60,6 +60,37 @@ describe('guestSlug (#182)', () => {
     expect(guestSlug('🎾🎾')).not.toBe(guestSlug('!!!'));
   });
 
+  it('lower-cases compatibility forms that fold to upper-case letters', () => {
+    expect(guestSlug('𝐍𝐢𝐤𝐨𝐬')).toBe('nikos'); // math bold
+    expect(guestSlug('ℌ🄰')).toBe('ha');
+    expect(guestSlug('Ｎίκος')).toBe('nikos'); // fullwidth N
+  });
+
+  it('keeps ASCII slugs byte-identical to the old rule', () => {
+    let ascii = '';
+    for (let c = 0x20; c < 0x7f; c++) ascii += String.fromCharCode(c);
+    for (const name of [ascii, 'Guest 1', 'A_b-C d', 'x', 'ZZ top 99', '--Mixed..Case__']) {
+      expect(guestSlug(name)).toBe(legacyGuestSlug(name));
+    }
+  });
+
+  // A guest's email is permanent once created. These exact values pin the
+  // transliteration table, the accent folding and the hash: if one of these
+  // fails, the change would give existing guests' names another email.
+  it('pins exact slugs so existing guest emails never change', () => {
+    expect(
+      ['Νίκος', 'Γιώργος', 'Θεοχάρης Ψάλτης', 'Ευθύμιος', 'Иван Петров', 'Щукина Юлия', 'Émile', 'Øystein Straße'].map(
+        guestSlug
+      )
+    ).toEqual(['nikos', 'giorgos', 'theocharis-psaltis', 'eythymios', 'ivan-petrov', 'shchukina-yuliya', 'emile', 'oystein-strasse']);
+    // SHA-256 of the folded name, first 12 hex digits.
+    expect(guestSlug('王伟')).toBe('x0c6e5fe88046');
+    expect(guestSlug('李娜')).toBe('x6e9c21fae010');
+    expect(guestSlug('!!!')).toBe('xe84c538e7fe2');
+    expect(guestSlug('Ann 王')).toBe('ann-x0619ec6ca088');
+    expect(guestEmailFor('王伟', 7)).toBe('guest+7+x0c6e5fe88046@players.local');
+  });
+
   it('only ever produces a-z, 0-9 and single inner hyphens', () => {
     for (const name of ['Νίκος', 'Иван', '王伟', '!!!', ' -Ann-- Lee- ', 'Ъ', 'שלום', 'مريم']) {
       expect(guestSlug(name)).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);

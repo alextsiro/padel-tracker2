@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import bcrypt from 'bcryptjs';
 import type { Client, InStatement, InValue, Row } from '@libsql/client';
+import { guestSlug, legacyGuestSlug } from './guest-slug';
 import { legacyNameKey, nameLengthError, normalizeUsername } from './name-length';
 
 // The pure name rules live in lib/name-length.ts so Client Components can use
@@ -24,16 +25,23 @@ export type PlayerRef = {
  * (`ownerId`, #155) get `guest+<ownerId>+<slug>@players.local`, so each
  * account's "Guest 1" is its own row; guests without an owner (created by the
  * legacy match backfill, or before #155) keep `guest+<slug>@players.local`.
- * The slug is the lower-cased name with every run of other characters than
- * a-z and 0-9 turned into one hyphen, so "Ann Lee" and "Ann-Lee" are one guest
- * of the same owner. A slug never contains `+`, so the two forms never clash.
+ * The slug is built by guestSlug() in lib/guest-slug.ts: only Latin letters,
+ * digits and hyphens, with accents removed and Greek and Cyrillic letters
+ * transliterated (#182), so "Ann Lee" and "Ann-Lee" are one guest of the same
+ * owner (#62) while "Νίκος" and "Γιώργος" are two. A slug never contains `+`,
+ * so the two forms never clash.
+ *
+ * Guests created before #182 keep the email of the old rule (the lower-cased
+ * name with every run of characters other than a-z and 0-9 turned into one
+ * hyphen, `player` when nothing was left). It equals the new email for
+ * names written only in ASCII; lookupGuest() also finds the other old
+ * guests by the old email, but only for a name with the same new slug.
  */
 export function guestEmailFor(username: string, ownerId: number | null = null): string {
-  const slug =
-    username
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'player';
+  return emailWithSlug(guestSlug(username), ownerId);
+}
+
+function emailWithSlug(slug: string, ownerId: number | null): string {
   const local = ownerId == null ? `guest+${slug}` : `guest+${ownerId}+${slug}`;
   return `${local}@${GUEST_EMAIL_DOMAIN}`;
 }
@@ -153,7 +161,7 @@ export type PlayerLookup = { player: PlayerRef } | { guest: NewGuest };
  * The guest called `name` among the guests of `ownerId` (null: the guests
  * without an owner and, as before #155, any other user without one), found
  * by name key first, then by guest email, so "Ann Lee" and "Ann-Lee" are one
- * guest. Only guest rows match by guest email, so a registered account that
+ * guest (an old guest from before #182 also by its old email, see above). Only guest rows match by guest email, so a registered account that
  * holds a guest address is never returned as a guest. Unknown names come
  * back as a guest to create.
  *
@@ -164,15 +172,26 @@ export type PlayerLookup = { player: PlayerRef } | { guest: NewGuest };
  */
 async function lookupGuest(db: Client, name: string, ownerId: number | null): Promise<PlayerLookup> {
   const email = guestEmailFor(name, ownerId);
+  const oldEmail = emailWithSlug(legacyGuestSlug(name), ownerId);
+  const key = legacyNameKey(name);
   const { rows } = await db.execute({
-    sql: `SELECT ${PLAYER_COLUMNS}
+    sql: `SELECT ${PLAYER_COLUMNS}, username_key
           FROM users
-          WHERE guest_owner_id IS ? AND (username_key = ? OR (${GUEST_EMAIL_MATCH}))
+          WHERE guest_owner_id IS ?
+            AND (username_key = ? OR (email IN (?, ?) AND COALESCE(is_guest, 0) = 1))
           ORDER BY CASE WHEN username_key = ? THEN 0 ELSE 1 END, id
-          LIMIT 1`,
-    args: [ownerId, legacyNameKey(name), email, legacyNameKey(name)],
+          LIMIT 3`,
+    args: [ownerId, key, email, oldEmail, key],
   });
-  if (rows.length > 0) return { player: toPlayerRef(rows[0]) };
+  // By name key first (lowest id); otherwise a guest whose name builds the
+  // same email today. Guests from before #182 keep the email of the old slug
+  // rule (every Greek name was `player`, "Émile" was `mile`), so they are only
+  // found by that email for a name with the same new slug: "Νίκος!" finds an
+  // old "Νίκος", but "Γιώργος", "Player" or "Mile" never does (#182).
+  const match =
+    rows.find((row) => row.username_key === key) ??
+    rows.find((row) => guestEmailFor(String(row.username), ownerId) === email);
+  if (match) return { player: toPlayerRef(match) };
 
   const taken = await db.execute({ sql: `SELECT 1 FROM users WHERE email = ? LIMIT 1`, args: [email] });
   if (taken.rows.length > 0) {

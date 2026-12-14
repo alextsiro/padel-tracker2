@@ -1,8 +1,12 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
 import { freshDb, insertMatch } from '../helpers';
 import { findOrCreatePlayer } from '../../lib/players';
 import { backfillMatchPlayers, computeLeaderboard, type LeaderboardEntry } from '../../lib/stats';
+
+// Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
+// them stays fast on a busy machine (#122). No test here checks a password.
+vi.mock('bcryptjs', () => import('../fast-bcrypt'));
 
 // Own file, so its own database: these tests do not depend on data or order
 // from tests/lib/stats.test.ts (#61).

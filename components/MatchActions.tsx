@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import PlayerCombobox, { type SelectedPlayer } from '@/components/PlayerCombobox';
+import { nameLengthError, normalizeUsername } from '@/lib/name-length';
 import { loginUrl } from '@/lib/redirect';
 
 type SlotKey = 'team1_player1' | 'team1_player2' | 'team2_player1' | 'team2_player2';
@@ -81,6 +82,17 @@ export default function MatchActions({ matchId, players: initialPlayers, team1Se
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    // Same rule as the server (#120): a linked player is sent by id, so only
+    // unlinked names must be 2-40 visible characters.
+    for (const { key } of SLOTS) {
+      const p = players[key];
+      const nameError =
+        p.id == null ? nameLengthError(normalizeUsername(p.username), 'Player name') : null;
+      if (nameError) {
+        setError(nameError);
+        return;
+      }
+    }
     const toPayload = (p: SelectedPlayer) =>
       p.id != null ? { userId: p.id, username: p.username.trim() } : { username: p.username.trim() };
     const ok = await send('PATCH', {

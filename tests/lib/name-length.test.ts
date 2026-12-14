@@ -16,26 +16,26 @@ describe('name length rule (client-safe module)', () => {
   it('states the 2 to 40 character rule', () => {
     expect(NAME_MIN_LENGTH).toBe(2);
     expect(NAME_MAX_LENGTH).toBe(40);
-    expect(NAME_LENGTH_HINT).toBe('2–40 characters');
+    expect(NAME_LENGTH_HINT).toBe('2\u201340 characters');
   });
 
   it('counts visible graphemes, like the server', () => {
-    expect(nameLengthError('李明', 'Player name')).toBeNull(); // 李明
+    expect(nameLengthError('\u674E\u660E', 'Player name')).toBeNull(); // 李明
     expect(nameLengthError('\u{1F600}', 'Player name')).toBe(
       'Player name must be at least 2 characters'
     ); // 😀 is two UTF-16 code units but one character
-    expect(nameLengthError('⠀⠀', 'Player name')).toBe(
+    expect(nameLengthError('\u2800\u2800', 'Player name')).toBe(
       'Player name must be at least 2 characters'
-    ); // ⠀⠀ braille blanks
+    ); // U+2800 U+2800, braille blanks
     expect(nameLengthError('x'.repeat(40), 'Username')).toBeNull();
     expect(nameLengthError('x'.repeat(41), 'Username')).toBe('Username must be at most 40 characters');
-    expect(nameLengthError(`A${'́'.repeat(399)}B`, 'Username')).toBe(
+    expect(nameLengthError(`A${'\u0301'.repeat(399)}B`, 'Username')).toBe(
       'Username must be at most 40 characters'
     );
-    expect(graphemeCount('Zoë')).toBe(3);
-    expect(visibleName('​ Ann ⁠ Lee﻿')).toBe('Ann Lee');
+    expect(graphemeCount('Zoe\u0308')).toBe(3);
+    expect(visibleName('\u200B Ann \u2060 Lee\uFEFF')).toBe('Ann Lee');
     expect(normalizeUsername('  Ann   Lee ')).toBe('Ann Lee');
-    expect(legacyNameKey(' Émile ')).toBe('émile');
+    expect(legacyNameKey(' \u00C9mile ')).toBe('\u00E9mile');
   });
 
   it('is the same rule lib/players.ts uses on the server', () => {
@@ -49,11 +49,11 @@ describe('name length rule (client-safe module)', () => {
 
 describe('newPlayerOption (player picker)', () => {
   it('offers 李明 as a new player', () => {
-    expect(newPlayerOption('李明', [])).toEqual({ create: '李明', error: null });
+    expect(newPlayerOption('\u674E\u660E', [])).toEqual({ create: '\u674E\u660E', error: null });
   });
 
-  it('does not offer 😀 or ⠀⠀, and says why', () => {
-    for (const query of ['\u{1F600}', '⠀⠀', ' ⠀ ⠀ ', 'A', '​​']) {
+  it('does not offer 😀 or U+2800 U+2800 (braille blanks), and says why', () => {
+    for (const query of ['\u{1F600}', '\u2800\u2800', ' \u2800 \u2800 ', 'A', '\u200B\u200B']) {
       expect(newPlayerOption(query, [])).toEqual({
         create: null,
         error: 'Player name must be at least 2 characters',
@@ -79,7 +79,7 @@ describe('newPlayerOption (player picker)', () => {
 
   it('offers nothing when a listed player has the same name key', () => {
     expect(newPlayerOption('ann  lee', ['Bob', 'Ann Lee'])).toEqual({ create: null, error: null });
-    expect(newPlayerOption('émile', ['Émile'])).toEqual({ create: null, error: null });
+    expect(newPlayerOption('\u00E9mile', ['\u00C9mile'])).toEqual({ create: null, error: null });
     expect(newPlayerOption('A', ['a'])).toEqual({ create: null, error: null });
     expect(newPlayerOption('Ann', ['Anna'])).toEqual({ create: 'Ann', error: null });
   });
@@ -96,10 +96,10 @@ describe('without Intl.Segmenter', () => {
     vi.resetModules();
     const mod = await import('../../lib/name-length');
     expect(mod.graphemeCount('\u{1F600}\u{1F600}')).toBe(2);
-    expect(mod.graphemeCount('Zoë')).toBe(4);
+    expect(mod.graphemeCount('Zoe\u0308')).toBe(4);
     expect(mod.nameLengthError('\u{1F600}', 'Player name')).toBe(
       'Player name must be at least 2 characters'
     );
-    expect(mod.nameLengthError('李明', 'Player name')).toBeNull();
+    expect(mod.nameLengthError('\u674E\u660E', 'Player name')).toBeNull();
   });
 });

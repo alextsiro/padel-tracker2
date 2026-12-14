@@ -48,7 +48,7 @@ export function legacyNameKey(name: string): string {
  * subtraction needs an ES2024 target, so the marks are listed explicitly.
  */
 const INVISIBLE_CHARS =
-  /(?![؀-؅۝܏࢐࢑࣢\u{110BD}\u{110CD}])[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
+  /(?![\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}])[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu;
 
 /**
  * Characters that take a character cell but show nothing; they do not count

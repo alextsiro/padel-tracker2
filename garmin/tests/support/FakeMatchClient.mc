@@ -15,6 +15,9 @@ class FakeMatchClient extends ApiClient {
 
     private var _codes as Array<Number>;
     private var _bodies as Array<Dictionary or Null>;
+    // The last request left in flight. It points back at this client;
+    // fine for a test client.
+    private var _inFlight as ApiRequest or Null;
 
     function initialize() {
         ApiClient.initialize("https://padel.example.com", null);
@@ -23,6 +26,7 @@ class FakeMatchClient extends ApiClient {
         bodies = [] as Array<Dictionary>;
         _codes = [] as Array<Number>;
         _bodies = [] as Array<Dictionary or Null>;
+        _inFlight = null;
     }
 
     // Queues the response to the next request.
@@ -45,14 +49,22 @@ class FakeMatchClient extends ApiClient {
 
     private function answer(callback as Method) as Void {
         if (_codes.size() == 0) {
-            begin(callback);
+            _inFlight = begin(callback);
             return;
         }
-        begin(null);
+        var request = begin(null);
         var code = _codes[0];
         var data = _bodies[0];
         _codes = _codes.slice(1, null);
         _bodies = _bodies.slice(1, null);
-        callback.invoke(handleResponse(code, data));
+        callback.invoke(handleResponse(code, data, request.sentToken));
+    }
+
+    // Answers the last request left in flight, as Communications would.
+    function onResponse(responseCode as Number, data as Dictionary or String or Null) as Void {
+        var request = _inFlight;
+        if (request != null) {
+            request.onResponse(responseCode, data);
+        }
     }
 }

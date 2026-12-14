@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Client } from '@libsql/client';
+import type { Client, InStatement } from '@libsql/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { freshDb } from '../helpers';
 import { signDeviceToken, signToken, type JWTPayload } from '@/lib/auth';
@@ -13,6 +13,7 @@ import {
 import { approvePairing, collectDeviceToken, createPairing } from '@/lib/device-pairing';
 import { checkToken, withAuth } from '@/lib/middleware';
 import { legacyNameKey } from '@/lib/players';
+import * as dbModule from '@/lib/db';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 const NOW = Date.now();
@@ -42,6 +43,16 @@ async function addDevice(id: string, userId: number, createdAt = NOW, expiresAt 
 async function lastSeen(id: string): Promise<number | null> {
   const { rows } = await db.execute({ sql: `SELECT last_seen_at FROM devices WHERE id = ?`, args: [id] });
   return rows[0].last_seen_at === null ? null : Number(rows[0].last_seen_at);
+}
+
+/** Make db.execute reject the last-seen UPDATE only; other statements run. */
+function failLastSeenWrite() {
+  const real = db.execute.bind(db);
+  return vi.spyOn(db, 'execute').mockImplementation((async (stmt: InStatement) => {
+    const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+    if (sql.trimStart().startsWith('UPDATE devices SET last_seen_at')) throw new Error('database is locked');
+    return real(stmt);
+  }) as Client['execute']);
 }
 
 /** Pair a device for `userId` through the real flow and return its token. */
@@ -118,6 +129,19 @@ describe('isDeviceActive', () => {
 
     await isDeviceActive(db, device('d1', alex), NOW + LAST_SEEN_INTERVAL_MS);
     expect(await lastSeen('d1')).toBe(NOW + LAST_SEEN_INTERVAL_MS);
+  });
+
+  it('still accepts the device when the last-seen write fails, and logs the error (#133)', async () => {
+    await addDevice('d1', alex);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failLastSeenWrite();
+    expect(await isDeviceActive(db, device('d1', alex), NOW)).toBe(true);
+    expect(logged).toHaveBeenCalledWith(
+      'Could not record device last seen:',
+      expect.objectContaining({ message: 'database is locked' })
+    );
+    vi.restoreAllMocks();
+    expect(await lastSeen('d1')).toBeNull();
   });
 
   it('does not move last_seen_at back when a slower request writes late', async () => {
@@ -240,6 +264,42 @@ describe('withAuth and checkToken with device tokens', () => {
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual({ error: 'Invalid token' });
     }
+  });
+
+  it('lets a device request through when the last-seen write fails, without logging the token (#133)', async () => {
+    const token = await pair(alex);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failLastSeenWrite();
+    handler.mockClear();
+    const res = await call(token);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: alex });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalled();
+    const output = logged.mock.calls
+      .flat()
+      .map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : String(a)))
+      .join(' ');
+    expect(output).not.toContain(token);
+  });
+
+  it('checks a web session token without any database call', async () => {
+    const web = await signToken({ userId: alex, username: 'Alex', email: 'alex@test.com' });
+    const getDb = vi.spyOn(dbModule, 'getDb');
+    const calls = (['execute', 'batch', 'executeMultiple', 'transaction', 'migrate'] as const).map((m) =>
+      vi.spyOn(db, m)
+    );
+    expect(await checkToken(web)).toMatchObject({ status: 'ok', user: { userId: alex } });
+    expect((await call(web)).status).toBe(200);
+    expect(getDb).not.toHaveBeenCalled();
+    for (const spy of calls) expect(spy).not.toHaveBeenCalled();
+
+    // Control: the same spies do see the lookup of a device token.
+    const deviceToken = await pair(alex);
+    calls.forEach((spy) => spy.mockClear());
+    expect(await checkToken(deviceToken)).toMatchObject({ status: 'ok' });
+    expect(getDb).toHaveBeenCalled();
+    expect(calls[0]).toHaveBeenCalled();
   });
 
   it('returns 500 when the device check fails', async () => {

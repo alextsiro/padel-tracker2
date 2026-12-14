@@ -39,6 +39,6 @@ function serverConfigServerUrlReadsTheSetting(logger as Test.Logger) as Boolean 
     Test.assert("https://padel.example.com".equals(ServerConfig.serverUrl()));
     Application.Properties.setValue("serverUrl", "");
     Test.assert(ServerConfig.serverUrl() == null);
-    Application.Properties.setValue("serverUrl", previous == null ? "" : previous);
+    Application.Properties.setValue("serverUrl", previous instanceof String ? previous as String : "");
     return true;
 }

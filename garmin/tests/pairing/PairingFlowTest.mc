@@ -32,7 +32,7 @@ function pairingFlowShowsTheCodeAndPollsAtTheInterval(logger as Test.Logger) as 
     Test.assertEqual(flow.pollDelayMs(), 7000);
     var body = flow.tokenRequestBody();
     Test.assert(body != null);
-    Test.assert("secret-device-code".equals((body as Dictionary).get("device_code")));
+    Test.assert("secret-device-code".equals((body as Dictionary).get("device_code") as String));
     return true;
 }
 

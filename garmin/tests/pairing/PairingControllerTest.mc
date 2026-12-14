@@ -27,7 +27,7 @@ function pairingControllerPollsUntilLinkedAndStoresTheToken(logger as Test.Logge
     controller.poll();
     Test.assertEqual(controller.flow.state, PairingState.WAITING);
     Test.assert(PairingPaths.TOKEN.equals(client.paths[1]));
-    Test.assert("secret".equals((client.lastBody as Dictionary).get("device_code")));
+    Test.assert("secret".equals((client.lastBody as Dictionary).get("device_code") as String));
     Test.assert(!TokenStore.isPaired());
 
     client.respondWith(200, {"token" => "device-token", "username" => "ana"});

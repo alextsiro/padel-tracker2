@@ -5,7 +5,7 @@ import Toybox.Test;
 (:test)
 function apiClientSendsTheBearerTokenWhenPaired(logger as Test.Logger) as Boolean {
     var headers = ApiClient.headers("abc", false);
-    Test.assert("Bearer abc".equals(headers.get("Authorization")));
+    Test.assert("Bearer abc".equals(headers.get("Authorization") as String));
     Test.assert(!headers.hasKey("Content-Type"));
     return true;
 }
@@ -14,7 +14,7 @@ function apiClientSendsTheBearerTokenWhenPaired(logger as Test.Logger) as Boolea
 function apiClientSendsNoAuthorizationWithoutAToken(logger as Test.Logger) as Boolean {
     var headers = ApiClient.headers(null, true);
     Test.assert(!headers.hasKey("Authorization"));
-    Test.assertEqual(headers.get("Content-Type"), Communications.REQUEST_CONTENT_TYPE_JSON);
+    Test.assertEqual(headers.get("Content-Type") as Number, Communications.REQUEST_CONTENT_TYPE_JSON);
     return true;
 }
 

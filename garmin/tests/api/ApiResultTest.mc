@@ -7,7 +7,7 @@ function apiResultKeepsTheCodeStatusAndObjectBody(logger as Test.Logger) as Bool
     Test.assertEqual(result.code, 200);
     Test.assertEqual(result.status, ApiStatus.SUCCESS);
     Test.assert("Ana".equals(result.stringField("name")));
-    Test.assertEqual(result.numberField("count"), 3);
+    Test.assertEqual(result.numberField("count") as Number, 3);
     return true;
 }
 

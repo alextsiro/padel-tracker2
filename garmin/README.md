@@ -89,7 +89,7 @@ The match is saved with `MatchStore` after every change. **Leave** in the match 
 
 The queue holds at most 25 matches (`SyncKeys.MAX_QUEUE`). When it is full, Save match says "Sync queue full. Sync first." and keeps the match on the watch (still stored, so it is offered again) until a sync makes room.
 
-A `401` while saving or loading players clears the token and opens **Link watch**, as on the stats screens; the queued matches are kept. **Unlink** asks for confirmation first and, on yes, also forgets the cached player list; queued matches are kept. **Sync (n)** lists the queued matches (`2-1 vs Cy, Guest 1`, Waiting or the refusal reason) with **Send now** on top.
+A `401` while saving or loading players clears the token and opens **Link watch**, as on the stats screens. A `401` and **Unlink** (after its confirmation) both forget the cached player list; the queued matches are kept. **Sync (n)** lists the queued matches (`2-1 vs Cy, Guest 1`, Waiting or the refusal reason) with **Send now** on top.
 
 ## Linking the watch
 
@@ -98,6 +98,8 @@ A `401` while saving or loading players clears the token and opens **Link watch*
 `ApiClient` sends `Authorization: Bearer <token>` once paired and maps every response to success, unauthorized (`401`), no connection (negative Connect IQ codes) or server error. On a `401` it clears the stored token and the cached stats summary and calls its `onUnauthorized` handler; screens that call the API pass `LinkWatchScreen.onUnauthorized`, which shows the Link watch screen. A screen that closes calls `ApiClient.cancel()`, which drops the response callback and the `401` handler, so a late response cannot open Link watch over another screen (a late `401` still clears the token and the cache). **Unlink** asks "Unlink this watch?" first and, on yes, forgets the token on the watch only: a device token cannot revoke itself (`DELETE /api/devices/[id]` needs a web session), so the device stays listed for the user until they revoke it from a web session or it expires. The token is never logged or shown.
 
 If `serverUrl` is empty, the screen shows "Set the server in Garmin Connect".
+
+`Session.forget()` (`source/account/Session.mc`) is the one place that forgets the linked account on the watch; the `401` path of `ApiClient` and **Unlink** both call it. It deletes the token and username, the cached stats summary and the cached player list. It keeps the queued matches (unsent matches exist nowhere else) and the match being played, which belongs to no account. When a new cache that belongs to the account is added, clear it there.
 
 ## Leaderboard, My stats and the glance
 

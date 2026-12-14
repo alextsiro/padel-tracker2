@@ -5,11 +5,10 @@ import Toybox.Lang;
 // The device stays listed on the server until it is revoked there.
 module AccountUnlink {
 
-    // Clears the device token, the cached stats summary and the cached
-    // player list of the account. Matches waiting to be sent are kept.
+    // Forgets the account through Session.forget(): the device token, the
+    // cached stats summary and the cached player list. Matches waiting to be
+    // sent are kept.
     function forget() as Void {
-        TokenStore.clear();
-        SummaryCache.clear();
-        PlayerCache.clear();
+        Session.forget();
     }
 }

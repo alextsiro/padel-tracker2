@@ -4,7 +4,8 @@ import Toybox.WatchUi;
 // Handles a selection in the main menu. "New match" opens the match setup
 // (or asks first when a match is stored),
 // "Link watch" opens the pairing screen and "Unlink" asks for confirmation
-// before it forgets the token and the cached data of the account;
+// and then forgets the account (AccountUnlink.forget(), which calls
+// Session.forget());
 // Leaderboard and My stats open their screens, and "Sync (n)" the list of
 // matches waiting to be sent. The back button returns to
 // the menu.

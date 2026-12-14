@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Test;
 
@@ -315,6 +316,42 @@ function matchControllerLeaveKeepsTheMatchResumable(logger as Test.Logger) as Bo
     return true;
 }
 
+// #100: the idempotency key is made once when the match starts and stored
+// with it.
+(:test)
+function matchControllerKeepsTheMatchKey(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    Test.assert(MatchKey.isValid(controller.key));
+    Test.assert(controller.key.equals(MatchStore.key() as String));
+    matchControllerPoints(controller, MatchTeam.US, 24);
+    var resumed = MatchController.resume() as MatchController;
+    Test.assert(controller.key.equals(resumed.key));
+    var queued = resumed.toQueued();
+    Test.assert(controller.key.equals(queued.key));
+    Test.assertEqual(queued.setsUs, 1);
+    Test.assertEqual(queued.setsThem, 0);
+    // A new match gets a new key.
+    controller.finish();
+    Test.assert(MatchStore.key() == null);
+    var next = matchControllerNew(1);
+    Test.assert(!next.key.equals(controller.key));
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerGivesAKeyToAnOlderStoredMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    matchControllerNew(3);
+    Application.Storage.deleteValue("currentMatchKey");
+    var resumed = MatchController.resume() as MatchController;
+    Test.assert(MatchKey.isValid(resumed.key));
+    Test.assert(resumed.key.equals(MatchStore.key() as String));
+    saved.restore();
+    return true;
+}
+
 // #142: "Discard, start new" keeps the stored match until Start: the prompt
 // and the setup change nothing, Start replaces it.
 (:test)
@@ -333,6 +370,8 @@ function matchControllerReplacesTheStoredMatchOnlyOnStart(logger as Test.Logger)
     var resumed = MatchController.resume() as MatchController;
     Test.assertEqual(resumed.match.pointCount(), 0);
     Test.assert(!resumed.isOver());
+    // ... and the new match has its own idempotency key (#100).
+    Test.assert(!resumed.key.equals(previous.key));
     saved.restore();
     return true;
 }

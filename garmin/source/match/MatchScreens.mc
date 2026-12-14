@@ -37,9 +37,11 @@ module MatchScreens {
         WatchUi.switchToView(new MatchView(controller), new MatchDelegate(controller), WatchUi.SLIDE_LEFT);
     }
 
-    // Replaces the current screen (the resume prompt) with the main menu.
+    // Replaces the current screen (the resume prompt) with the main menu,
+    // and sends the queued matches in the background.
     function showMainMenu() as Void {
         var menu = new MainMenu();
         WatchUi.switchToView(menu, new MainMenuDelegate(menu), WatchUi.SLIDE_IMMEDIATE);
+        SyncScreens.syncInBackground(menu.method(:refresh));
     }
 }

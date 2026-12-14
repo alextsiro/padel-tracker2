@@ -16,4 +16,31 @@
     <string id="ComingSoon">Coming soon</string>
     <string id="ServerUrlTitle">Server URL</string>
     <string id="ServerUrlPrompt">Address of the Padel Tracker server, for example https://padel.example.com</string>
+    <!-- Live match scoring (#99) -->
+    <string id="SetupTitle">New match</string>
+    <string id="SetupStart">Start</string>
+    <string id="SetupDecidingPoint">At 40-40</string>
+    <string id="SetupGolden">Golden point</string>
+    <string id="SetupAdvantage">Advantage</string>
+    <string id="SetupSets">Sets</string>
+    <string id="SetupBestOf1">Best of 1</string>
+    <string id="SetupBestOf3">Best of 3</string>
+    <string id="SetupFirstServe">First serve</string>
+    <string id="SetupUs">Us</string>
+    <string id="SetupThem">Them</string>
+    <string id="TeamUs">US</string>
+    <string id="TeamThem">THEM</string>
+    <string id="ScoreAdvantage">AD</string>
+    <string id="ScoreGamesSets">Games $1$  Sets $2$</string>
+    <string id="ScoreTieBreak">Tie-break  Sets $1$</string>
+    <string id="MatchMenuTitle">Match</string>
+    <string id="MatchUndo">Undo</string>
+    <string id="MatchEnd">End match</string>
+    <string id="MatchDiscard">Discard</string>
+    <string id="ResultWeWon">You won</string>
+    <string id="ResultTheyWon">They won</string>
+    <string id="ResultEnded">Match ended</string>
+    <string id="ResultHint">START: save, BACK: undo</string>
+    <string id="ResumeTitle">Unfinished match</string>
+    <string id="ResumeResume">Resume</string>
 </strings>

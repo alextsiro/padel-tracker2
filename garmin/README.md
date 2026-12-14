@@ -1,6 +1,6 @@
 # Padel Tracker watch app (Garmin Connect IQ)
 
-A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (a placeholder), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
+A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (live scoring), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
 
 Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
 
@@ -13,6 +13,7 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
 | `source/api/` | `ApiClient` (the only code that calls the server), `ApiResult`, `ApiStatus` (response code mapping) and `TokenStore` (token and username in `Application.Storage`) |
 | `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), and the thin `LinkWatchView`, `LinkWatchDelegate` and `LinkWatchScreen` |
+| `source/match/` | Live scoring: `MatchController` (points, undo, end, discard, resume), `MatchSetup` (new-match options), `MatchStore` (the match in `Application.Storage`), `ScoreFormat`, `MatchTeam` and `MatchEvent` hold logic; `MatchSetupMenu`, `MatchView`, `MatchDelegate`, `MatchMenu`, `ResumeMenu`, their delegates, `MatchScreens` and `MatchFeedback` (vibration) are UI |
 | `source/stats/` | `WatchSummary` and `LeaderboardEntry` (parse `GET /api/watch/summary`), `SummaryCache` (last summary in `Application.Storage`), `SummaryFlow` and `StatsState` (screen states), `StatsFormat` (text and scroll helpers), `StatsController` (request and cache), the thin `StatsView`, `LeaderboardView`, `MyStatsView`, `StatsDelegate` and `StatsScreen`, and `StatsGlanceView` |
 | `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
@@ -56,6 +57,22 @@ The app never hardcodes a server. It reads the `serverUrl` setting (`ServerConfi
 
 - **Installed from the Connect IQ store:** open the Garmin Connect app on the phone, go to the watch, **Activities & Apps** (or **Connect IQ Apps**), **Padel Tracker**, **Settings**, and fill in **Server URL**.
 - **Simulator:** **File > Edit Persistent Storage > Edit Application.Properties data**, or **Settings > App Settings Editor** in the SDK's tools.
+
+## Scoring a match
+
+**New match** opens a menu: **Start**, **At 40-40** (Golden point or Advantage), **Sets** (Best of 3 or Best of 1) and **First serve** (Us or Them). Selecting an option switches its value. No network is used.
+
+On the score screen the top half is "Us" and the bottom half "Them": points in large type, games in the current set and sets won, and a dot next to the serving team's points.
+
+| Input | While playing | On the result screen |
+|---|---|---|
+| UP, or tap the top half | Point for Us | (nothing) |
+| DOWN, or tap the bottom half | Point for Them | (nothing; a tap saves) |
+| BACK | Undo the last point | Undo the last point (or End match) and return to scoring |
+| START | Match menu: Undo, End match, Discard | Save (placeholder: clears the match until the submit flow, #100) |
+| Long-press UP (MENU), or a long touch | Match menu | Match menu: Undo, Discard |
+
+Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). The match is saved with `MatchStore` after every change; when the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later).
 
 ## Linking the watch
 

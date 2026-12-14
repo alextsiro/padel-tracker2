@@ -1,8 +1,7 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The first screen: one entry per feature. New match is a placeholder
-// until its screen is built. The last entry is
+// The first screen: one entry per feature. The last entry is
 // "Link watch" while the watch is not paired and "Unlink" once it is.
 class MainMenu extends WatchUi.Menu2 {
 

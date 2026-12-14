@@ -64,6 +64,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `lib/auth.ts`, `lib/middleware.ts` | JWT signing, sessions, `withAuth` wrapper |
 | `lib/device-pairing.ts`, `lib/rate-limit.ts`, `lib/client-ip.ts` | Watch pairing (device code flow), database-backed fixed-window rate limits, caller IP from proxy headers |
 | `lib/players.ts` | Player lookup, guest creation, search |
+| `lib/name-length.ts` | Name normalisation and the 2–40 character name rule (`nameLengthError()`), shared by the server and the browser; keep it free of server-only imports |
 | `lib/stats.ts` | Leaderboard computation, player profiles, the watch summary and player list, and legacy match backfill |
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |

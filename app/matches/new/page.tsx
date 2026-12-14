@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import PlayerCombobox, { type SelectedPlayer } from '@/components/PlayerCombobox';
+import { legacyNameKey, nameLengthError, normalizeUsername } from '@/lib/name-length';
 import { loginUrl } from '@/lib/redirect';
 
 const emptyPlayer = (): SelectedPlayer => ({ id: null, username: '' });
@@ -85,13 +86,16 @@ export default function NewMatchPage() {
         setError('❌ Please assign all four players');
         return;
       }
-      if (p.username.trim().length < 2) {
-        setError('❌ Player names must be at least 2 characters');
+      // A linked player is sent by id; only new names must meet the rule (#120).
+      const nameError =
+        p.id == null ? nameLengthError(normalizeUsername(p.username), 'Player name') : null;
+      if (nameError) {
+        setError(`❌ ${nameError}`);
         return;
       }
     }
 
-    const names = slots.map(p => p.username.trim().toLowerCase());
+    const names = slots.map(p => legacyNameKey(p.username));
     if (new Set(names).size !== 4) {
       setError('❌ All four players must be different');
       return;

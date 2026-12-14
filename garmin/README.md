@@ -10,7 +10,7 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 |---|---|
 | `manifest.xml` | App id, type `watch-app`, target devices, minimum API level 4.0.0, `Communications` permission |
 | `monkey.jungle` | Build configuration (`source/` and `tests/` as source paths, `resources/`) |
-| `source/` | Monkey C classes, one per file. `ServerConfig` holds logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
+| `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
 | `resources/` | Strings, launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions) |
 | `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |

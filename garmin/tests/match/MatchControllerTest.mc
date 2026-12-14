@@ -235,13 +235,13 @@ function matchControllerIgnoresSaveRightAfterTheMatchPoint(logger as Test.Logger
     Test.assert(!controller.canFinish(0));
     matchControllerPoints(controller, MatchTeam.US, 23);
     Test.assert(!controller.canFinish(100000));
-    var end = 50000;
-    Test.assertEqual(controller.pointFor(MatchTeam.US, end), MatchEvent.MATCH);
-    Test.assert(!controller.canFinish(end));
-    Test.assert(!controller.canFinish(end + 1499));
+    var endedAt = 50000;
+    Test.assertEqual(controller.pointFor(MatchTeam.US, endedAt), MatchEvent.MATCH);
+    Test.assert(!controller.canFinish(endedAt));
+    Test.assert(!controller.canFinish(endedAt + 1499));
     // The match is still stored: nothing was saved or cleared.
     Test.assert(MatchController.hasStoredMatch());
-    Test.assert(controller.canFinish(end + 1500));
+    Test.assert(controller.canFinish(endedAt + 1500));
     Test.assertEqual(MatchTiming.RESULT_GUARD_MS, 1500);
     saved.restore();
     return true;
@@ -252,18 +252,18 @@ function matchControllerIgnoresSaveRightAfterEndMatch(logger as Test.Logger) as 
     var saved = new StoredMatch();
     var controller = matchControllerNew(3);
     controller.pointFor(MatchTeam.THEM, 0);
-    var end = 70000;
-    Test.assert(controller.endMatch(end));
-    Test.assert(!controller.canFinish(end));
-    Test.assert(!controller.canFinish(end + 1499));
-    Test.assert(controller.canFinish(end + 1500));
+    var endedAt = 70000;
+    Test.assert(controller.endMatch(endedAt));
+    Test.assert(!controller.canFinish(endedAt));
+    Test.assert(!controller.canFinish(endedAt + 1499));
+    Test.assert(controller.canFinish(endedAt + 1500));
     // Back to scoring: nothing to save until it ends again.
     controller.undo();
-    Test.assert(!controller.canFinish(end + 1500));
+    Test.assert(!controller.canFinish(endedAt + 1500));
     // Ending again starts the guard again.
-    Test.assert(controller.endMatch(end + 5000));
-    Test.assert(!controller.canFinish(end + 6499));
-    Test.assert(controller.canFinish(end + 6500));
+    Test.assert(controller.endMatch(endedAt + 5000));
+    Test.assert(!controller.canFinish(endedAt + 6499));
+    Test.assert(controller.canFinish(endedAt + 6500));
     saved.restore();
     return true;
 }
@@ -357,9 +357,9 @@ function matchControllerGivesAKeyToAnOlderStoredMatch(logger as Test.Logger) as 
 (:test)
 function matchControllerReplacesTheStoredMatchOnlyOnStart(logger as Test.Logger) as Boolean {
     var saved = new StoredMatch();
-    var old = matchControllerNew(3);
-    old.pointFor(MatchTeam.US, 0);
-    old.endMatch(0);
+    var previous = matchControllerNew(3);
+    previous.pointFor(MatchTeam.US, 0);
+    previous.endMatch(0);
     // The setup is open (or closed with Back): the match is still there.
     var setup = new MatchSetup();
     setup.toggleSets();

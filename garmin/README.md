@@ -2,6 +2,8 @@
 
 A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (live scoring), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**. **Sync (n)** follows while finished matches wait on the watch to be sent.
 
+The player guide (install, link, score, sync, troubleshooting) and the Connect IQ Store checklist are in [docs/GARMIN.md](../docs/GARMIN.md).
+
 Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
 
 ## Layout
@@ -19,6 +21,7 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance, `strings/sync.xml` those of saving and syncing matches), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
 | `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
+| `ci/package.sh` | Builds the store package (`.iq`, release build for every device in the manifest) with a given developer key; used by the manual **Garmin release package** workflow (see [docs/GARMIN.md](../docs/GARMIN.md#building-the-store-package)) |
 
 ## Building on a developer machine
 
@@ -41,6 +44,8 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 5. Run the unit tests: build with `-t` added to the `monkeyc` command, then `monkeydo bin/PadelTracker.prg fenix7 -t`. The last line of the output is `PASSED` or `FAILED`.
 
 To build and test everything the way CI does: `ci/build-and-test.sh ~/garmin/developer_key.der fenix7` (needs `Xvfb`, or drop it and run with a real display).
+
+To build the `.iq` package for the Connect IQ Store: `ci/package.sh ~/garmin/developer_key.der` (writes `bin/PadelTracker.iq`). The store needs the owner's permanent key; see [docs/GARMIN.md](../docs/GARMIN.md#store-checklist).
 
 Build output goes to `bin/` and is git-ignored, like `*.prg` and `*.iq`.
 

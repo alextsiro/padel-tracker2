@@ -128,6 +128,8 @@ turso db shell <your-db-name> 'DROP TRIGGER IF EXISTS users_username_key_require
 
 Users that the older build creates have no `username_key`, so the current build cannot find them by name. When you move forward again, recreate the trigger and fill the missing keys by running migration 2 again: `turso db shell <your-db-name> 'DELETE FROM schema_migrations WHERE version = 2;'`, then `npm run db:migrate` (it only fills rows whose key is missing).
 
+Once migration 7 (`guest_owner_id`, #155) has run, a build from before #155 still works without any action, but it treats every guest as shared again: a name finds any account's guest of that name, and registering with a guest's name claims it, whichever account created it. Guests it creates have no owner, like the guests from before #155.
+
 ## 5. Import an existing SQLite file
 
 Use this to bring the data of an older installation (for example the `data/padel.db` file of the previous repository) into Turso. That file holds real accounts, so it stays outside this repository at all times.
@@ -184,6 +186,7 @@ The legacy upgrade in `lib/migrations/001_initial_schema.ts` and the backfill in
 - **A very old `matches` table without the `team1_player1` column is dropped**, together with any `match_players` rows, because those matches cannot be converted. Accounts are kept. If the old file has such a table and you want to keep its data, export it before importing (for example `sqlite3 <file> '.dump matches' > matches-legacy.sql`) and keep that file outside the repository.
 - A `users` table without `is_guest` gets the column (existing users become regular accounts).
 - A `match_players` table without `position` is rebuilt. Rows that do not fit the new unique constraints (the same user twice in one match, or more than two players in a team) are dropped, keeping the lowest id, and the script logs `match_players upgrade dropped N row(s)`.
+- Migration 7 rebuilds the `users` table to add `users.guest_owner_id` (the account that created a guest) and to replace the `UNIQUE` constraint on `username` with a unique index over the users without an owner. Every row is copied unchanged with its id; existing guests get no owner and stay shared as before.
 - Migration 2 adds `users.username_key` (the username trimmed, inner whitespace collapsed and lowercased for all of Unicode) and fills it for every user. Users whose names differ only by case or spacing are all kept; lookups pick the lowest id. From then on a trigger rejects users inserted without a key, which affects rollbacks (see [Rolling back to an older build](#rolling-back-to-an-older-build)).
 - **Legacy match backfill:** matches that have only free-text player names and no `match_players` rows are linked to users on the first database call, which is also the first `npm run db:migrate` run. Each name (with surrounding spaces trimmed) is matched to an existing user by username, ignoring case; a name with no user gets a new guest profile. A later registration with that username claims the guest profile and its matches. If the backfill fails, the app logs `match_players backfill failed` and keeps running, and it tries again on the next start.
 

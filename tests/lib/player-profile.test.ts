@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
-import { findOrCreatePlayer } from '../../lib/players';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import {
   backfillMatchPlayers,
   computeLeaderboard,
@@ -24,7 +23,7 @@ const SAME_SECOND = '2026-01-01 12:00:00';
 
 async function linked(names: Four, sets: [number, number], createdAt = SAME_SECOND): Promise<number> {
   for (const name of names) {
-    if (!ids[name]) ids[name] = (await findOrCreatePlayer(db, name)).id;
+    if (!ids[name]) ids[name] = (await sharedPlayer(db, name)).id;
   }
   const matchId = await insertMatch(db, names, sets, ids[names[0]], createdAt);
   const slots = [
@@ -50,7 +49,7 @@ beforeAll(async () => {
     args: [],
   });
   ids.Reg = Number(res.lastInsertRowid);
-  ids.Lonely = (await findOrCreatePlayer(db, 'Lonely')).id;
+  ids.Lonely = (await sharedPlayer(db, 'Lonely')).id;
 
   // Reg with Pat: win, loss. Reg with Quin: win, win, draw. Reg with Ray: win.
   await linked(['Reg', 'Pat', 'Opp1', 'Opp2'], [2, 0]);

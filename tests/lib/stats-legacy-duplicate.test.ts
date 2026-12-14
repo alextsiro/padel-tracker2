@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
-import { findOrCreatePlayer } from '../../lib/players';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import { backfillMatchPlayers, computeLeaderboard, type LeaderboardEntry } from '../../lib/stats';
 
 // Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
@@ -15,7 +14,7 @@ let creator: number;
 
 beforeAll(async () => {
   db = await freshDb();
-  creator = (await findOrCreatePlayer(db, 'DupCreator')).id;
+  creator = (await sharedPlayer(db, 'DupCreator')).id;
   // Same name twice on one team.
   await insertMatch(db, ['DupIvy', 'DupIvy', 'DupAx', 'DupBo'], [2, 1], creator);
   // Same name on both teams, in different case: counts for team 1, which won.

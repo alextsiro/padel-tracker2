@@ -221,6 +221,45 @@ describe('POST /api/auth/register', () => {
     expect(rows[0].username_key).toBe('guesty');
   });
 
+  it("does not claim or count another account's guest with the same name (#155)", async () => {
+    const owner = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 0)`,
+      args: ['Watcher', 'watcher', 'watcher@test.com', 'x'],
+    });
+    const ownerId = Number(owner.lastInsertRowid);
+    const guest = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest, guest_owner_id)
+            VALUES (?, ?, ?, ?, 1, ?)`,
+      args: ['Guest 1', 'guest 1', `guest+${ownerId}+guest-1@players.local`, 'x', ownerId],
+    });
+    const guestId = Number(guest.lastInsertRowid);
+
+    // Exactly the guest's name: a new account, the guest stays as it is.
+    const res = await register(
+      post('/api/auth/register', { username: 'Guest 1', email: 'guest1-person@test.com', password: 'secret1' })
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.userId).not.toBe(guestId);
+    expect(Number((await userRow('guest1-person@test.com')).is_guest)).toBe(0);
+    const { rows } = await db.execute({
+      sql: 'SELECT username, email, is_guest, guest_owner_id FROM users WHERE id = ?',
+      args: [guestId],
+    });
+    expect(rows[0]).toMatchObject({
+      username: 'Guest 1',
+      email: `guest+${ownerId}+guest-1@players.local`,
+      is_guest: 1,
+      guest_owner_id: ownerId,
+    });
+
+    // The account now holds the name.
+    const again = await register(
+      post('/api/auth/register', { username: 'guest 1', email: 'guest1-other@test.com', password: 'secret1' })
+    );
+    expect(again.status).toBe(409);
+  });
+
   it('lets only one of two simultaneous registrations claim the same guest', async () => {
     const guest = await db.execute({
       sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, ?, 1)`,

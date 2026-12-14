@@ -144,7 +144,7 @@ describe('recordMatch', () => {
   it('links a name typed in another Unicode case to the existing user', async () => {
     const emileId = await addUser('Émile');
     const usersBefore = await count('users');
-    const result = await recordMatch(db, input({ team1_player2: 'émile' }), ids.Alex);
+    const result = await recordMatch(db, input({ team1_player2: { username: 'émile' } }), ids.Alex);
     expect(result.players[1]).toEqual({ id: emileId, username: 'Émile' });
     expect(await count('users')).toBe(usersBefore);
     const links = await db.execute({
@@ -217,7 +217,7 @@ describe('recordMatch', () => {
 
   it('rejects the same person twice, by id or by name', async () => {
     await expect(
-      recordMatch(db, input({ team1_player2: 'ALEX' }), ids.Alex)
+      recordMatch(db, input({ team1_player2: { username: 'ALEX' } }), ids.Alex)
     ).rejects.toThrow(new MatchInputError('All four players must be different people'));
     expect(await count('matches')).toBe(0);
   });
@@ -757,5 +757,88 @@ describe('getMatchPlayerIds', () => {
   it('returns an empty map without querying for no ids', async () => {
     const map = await getMatchPlayerIds({} as Client, []);
     expect(map.size).toBe(0);
+  });
+});
+
+// #155: the watch sends "Guest 1" to "Guest 3" as plain names. Each account
+// that records a match with them gets its own guest players.
+describe('guests per account (#155)', () => {
+  async function guestRow(id: number): Promise<{ username: string; owner: number | null; isGuest: number }> {
+    const { rows } = await db.execute({
+      sql: 'SELECT username, guest_owner_id, is_guest FROM users WHERE id = ?',
+      args: [id],
+    });
+    const owner = rows[0].guest_owner_id;
+    return { username: String(rows[0].username), owner: owner === null ? null : Number(owner), isGuest: Number(rows[0].is_guest) };
+  }
+
+  it("does not merge two accounts' 'Guest 1' in the matches or the leaderboard", async () => {
+    // Alex records with his Guest 1 as partner; Cara records with hers.
+    const a = await recordMatch(
+      db,
+      input({ team1_player2: 'Guest 1', team2_player1: { userId: ids.Cara }, team1Sets: 2, team2Sets: 0 }),
+      ids.Alex
+    );
+    const c = await recordMatch(
+      db,
+      input({
+        team1_player1: { userId: ids.Cara },
+        team1_player2: 'Guest 1',
+        team2_player1: { userId: ids.Alex },
+        team1Sets: 0,
+        team2Sets: 2,
+      }),
+      ids.Cara
+    );
+    const alexGuest = a.players[1].id;
+    const caraGuest = c.players[1].id;
+    expect(a.players[1].username).toBe('Guest 1');
+    expect(c.players[1].username).toBe('Guest 1');
+    expect(caraGuest).not.toBe(alexGuest);
+    expect(await guestRow(alexGuest)).toEqual({ username: 'Guest 1', owner: ids.Alex, isGuest: 1 });
+    expect(await guestRow(caraGuest)).toEqual({ username: 'Guest 1', owner: ids.Cara, isGuest: 1 });
+
+    // Each account's next "Guest 1" is its own guest again.
+    const again = await recordMatch(db, input({ team1_player2: ' guest 1 ' }), ids.Alex);
+    expect(again.players[1].id).toBe(alexGuest);
+
+    const board = await computeLeaderboard(db);
+    const guests = board.filter((e) => e.player_name === 'Guest 1');
+    expect(guests.map((e) => [e.user_id, e.matches_played, e.wins, e.losses]).sort()).toEqual(
+      [
+        [alexGuest, 2, 2, 0],
+        [caraGuest, 1, 0, 1],
+      ].sort()
+    );
+  });
+
+  it("never links a plain guest name to a registered account with that name", async () => {
+    const account = await addUser('Guest 2');
+    const result = await recordMatch(db, input({ team2_player2: 'Guest 2' }), ids.Alex);
+    expect(result.players[3].username).toBe('Guest 2');
+    expect(result.players[3].id).not.toBe(account);
+    expect(await guestRow(result.players[3].id)).toEqual({ username: 'Guest 2', owner: ids.Alex, isGuest: 1 });
+    // Picked by id, or typed as { username }, it is the account.
+    const byName = await recordMatch(db, input({ team2_player2: { username: 'guest 2' } }), ids.Alex);
+    expect(byName.players[3].id).toBe(account);
+  });
+
+  it("refuses another account's guest by id", async () => {
+    const cara = await recordMatch(
+      db,
+      input({ team1_player1: { userId: ids.Cara }, team2_player1: 'Cara Guest', team1_player2: { userId: ids.Alex } }),
+      ids.Cara
+    );
+    const caraGuest = cara.players[2].id;
+    const err = await recordMatch(db, input({ team2_player2: { userId: caraGuest } }), ids.Alex).catch((e) => e);
+    expect(err).toBeInstanceOf(MatchInputError);
+    expect(err.message).toBe('Player must include userId or username');
+  });
+
+  it('resolves guests for the editor when a match is edited', async () => {
+    const { matchId, players } = await recordMatch(db, input({ team2_player2: 'Guest 3' }), ids.Alex);
+    const result = await updateMatch(db, matchId, input({ team2_player2: 'guest 3', team1Sets: 1 }), ids.Alex);
+    expect(result).toMatchObject({ status: 'ok' });
+    expect((result as { players: { id: number }[] }).players[3].id).toBe(players[3].id);
   });
 });

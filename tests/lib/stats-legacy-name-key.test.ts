@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
-import { findOrCreatePlayer } from '../../lib/players';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import { backfillMatchPlayers, computeLeaderboard, type LeaderboardEntry } from '../../lib/stats';
 
 // Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
@@ -17,7 +16,7 @@ let emileId: number;
 
 beforeAll(async () => {
   db = await freshDb();
-  creator = (await findOrCreatePlayer(db, 'KeyCreator')).id;
+  creator = (await sharedPlayer(db, 'KeyCreator')).id;
   // A registered (non-guest) user whose name has a non-ASCII capital. SQLite
   // LOWER only folds ASCII, so a SQL lookup of "émile" does not find "Émile".
   const reg = await db.execute({

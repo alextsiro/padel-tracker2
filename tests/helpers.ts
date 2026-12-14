@@ -2,6 +2,7 @@ import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { Client } from '@libsql/client';
+import { guestIdExpression, insertGuestStatement, lookupLegacyName } from '../lib/players';
 
 /** Point the app at a fresh throwaway SQLite file and return an initialised client. */
 export async function freshDb(): Promise<Client> {
@@ -69,4 +70,21 @@ export async function schemaSnapshot(db: Client): Promise<string[]> {
     }
     return `${r.type} ${r.name} on ${r.tbl_name}: ${sql}`;
   });
+}
+
+/**
+ * Find a player without a guest owner by name, or create one: a guest shared
+ * by name the way every guest was before #155 (and as the legacy backfill
+ * still creates them). Tests use it to set up players for stats, where who
+ * created the guest does not matter.
+ */
+export async function sharedPlayer(db: Client, name: string): Promise<{ id: number }> {
+  const found = await lookupLegacyName(db, name);
+  if ('player' in found) return { id: found.player.id };
+  const id = guestIdExpression(found.guest);
+  const [, selected] = await db.batch(
+    [await insertGuestStatement(found.guest), { sql: `SELECT ${id.sql} AS id`, args: id.args }],
+    'write'
+  );
+  return { id: Number(selected.rows[0].id) };
 }

@@ -203,6 +203,44 @@ describe('getWatchPlayers', () => {
     ]);
   });
 
+  it("leaves out other accounts' guests, keeping the caller's own (#155)", async () => {
+    const me = await addUser('Mia');
+    const other = await addUser('Ola');
+    const [p1, p2] = [await addUser('Pia'), await addUser('Quy')];
+    // Ola plays a lot with her own "Guest 1"; Mia once with hers.
+    for (let i = 0; i < 3; i++) {
+      await recordMatch(
+        db,
+        {
+          team1_player1: { userId: other },
+          team1_player2: 'Guest 1',
+          team2_player1: { userId: p1 },
+          team2_player2: { userId: p2 },
+          team1Sets: 2,
+          team2Sets: 0,
+        },
+        other
+      );
+    }
+    const mine = await recordMatch(
+      db,
+      {
+        team1_player1: { userId: me },
+        team1_player2: 'Guest 1',
+        team2_player1: { userId: p1 },
+        team2_player2: { userId: p2 },
+        team1Sets: 2,
+        team2Sets: 0,
+      },
+      me
+    );
+    const list = await getWatchPlayers(db, me);
+    const guests = list.filter((p) => p.name === 'Guest 1');
+    expect(guests).toEqual([{ id: mine.players[1].id, name: 'Guest 1' }]);
+    // Pia and Quy played more matches than Mia's guest; Ola never played with Mia.
+    expect(list.map((p) => p.name)).toEqual(['Pia', 'Quy', 'Guest 1', 'Ola']);
+  });
+
   it('returns an empty list when the caller is the only user', async () => {
     const me = await addUser('Solo');
     expect(await getWatchPlayers(db, me)).toEqual([]);

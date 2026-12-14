@@ -100,11 +100,11 @@ describe('POST /api/matches', () => {
     expect(Number(links.rows[0].n)).toBe(4);
   });
 
-  it('accepts plain string player names and the auth_token cookie', async () => {
+  it('accepts players by name, plain string guest names and the auth_token cookie', async () => {
     const req = new NextRequest('http://test/api/matches', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: `auth_token=${token}` },
-      body: JSON.stringify(body({ team1_player1: 'alex', team2_player2: 'Guest One' })),
+      body: JSON.stringify(body({ team1_player1: { username: 'alex' }, team2_player2: 'Guest One' })),
     });
     const res = await POST(req);
     expect(res.status).toBe(201);

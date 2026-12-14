@@ -202,7 +202,7 @@ The watch then shows **Saving...** and one of:
 
 START or BACK closes the message.
 
-A guest is saved under its name: the server finds the player called "Guest 1" or creates a guest profile with that name. Rename or merge it on the website later if you want it to be a real person. The player list is kept on the watch, so you can pick players without a connection, as long as it was loaded once.
+A guest is saved under its name: the server finds your account's own guest called "Guest 1" or creates one with that name. Every account has its own guests, so your "Guest 1" is never another user's "Guest 1", nor a registered account that happens to have that name. Rename or merge it on the website later if you want it to be a real person. The player list is kept on the watch, so you can pick players without a connection, as long as it was loaded once.
 
 ## Offline use and sync
 

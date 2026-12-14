@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
-import { freshDb, insertMatch } from '../helpers';
-import { findOrCreatePlayer } from '../../lib/players';
+import { freshDb, insertMatch, sharedPlayer } from '../helpers';
 import { backfillMatchPlayers, computeLeaderboard } from '../../lib/stats';
 
 // Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
@@ -31,7 +30,7 @@ async function link(matchId: number, names: [string, string, string, string]) {
 beforeAll(async () => {
   db = await freshDb();
   for (const name of ['Alex', 'Bob', 'Cara', 'Dana']) {
-    ids[name] = (await findOrCreatePlayer(db, name)).id;
+    ids[name] = (await sharedPlayer(db, name)).id;
   }
   const m1: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
   await link(await insertMatch(db, m1, [2, 1], ids.Alex), m1);
@@ -117,7 +116,7 @@ describe('computeLeaderboard tie-breaks', () => {
   ): Promise<void> {
     const names: [string, string, string, string] = [...team1, ...team2];
     for (const name of names) {
-      if (!ids[name]) ids[name] = (await findOrCreatePlayer(db, name)).id;
+      if (!ids[name]) ids[name] = (await sharedPlayer(db, name)).id;
     }
     await link(await insertMatch(db, names, sets, ids[names[0]]), names);
   }

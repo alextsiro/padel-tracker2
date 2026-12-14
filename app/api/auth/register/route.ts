@@ -61,10 +61,13 @@ export async function POST(req: NextRequest) {
     // Names match by the same Unicode-aware key as every player lookup
     // (legacyNameKey), so "émile" is taken when "Émile" exists. Any full
     // account with the key blocks the name; otherwise the lowest-id guest
-    // with it is claimed, the same user a match lookup would pick.
+    // with it is claimed. Guests that belong to an account (#155) are
+    // neither: they never block a name and are never claimed, so
+    // registering as "Guest 1" does not take over anyone's guest matches.
     const usernameKey = legacyNameKey(username);
     const usernameTaken = await db.execute({
-      sql: `SELECT id, COALESCE(is_guest, 0) as is_guest FROM users WHERE username_key = ? ORDER BY id`,
+      sql: `SELECT id, COALESCE(is_guest, 0) as is_guest FROM users
+            WHERE username_key = ? AND guest_owner_id IS NULL ORDER BY id`,
       args: [usernameKey],
     });
 
@@ -92,7 +95,7 @@ export async function POST(req: NextRequest) {
       try {
         result = await db.execute({
           sql: `UPDATE users SET username = ?, username_key = ?, email = ?, password = ?, is_guest = 0
-                WHERE id = ? AND is_guest = 1
+                WHERE id = ? AND is_guest = 1 AND guest_owner_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?)`,
           args: [username, usernameKey, email, hashedPassword, userId, email, userId],
         });
@@ -114,7 +117,8 @@ export async function POST(req: NextRequest) {
         sql: `INSERT INTO users (username, username_key, email, password, is_guest)
               SELECT ?, ?, ?, ?, 0
               WHERE NOT EXISTS (
-                SELECT 1 FROM users WHERE username_key = ? OR LOWER(email) = LOWER(?)
+                SELECT 1 FROM users
+                WHERE (username_key = ? AND guest_owner_id IS NULL) OR LOWER(email) = LOWER(?)
               )`,
         args: [username, usernameKey, email, hashedPassword, usernameKey, email],
       });

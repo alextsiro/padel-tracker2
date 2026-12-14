@@ -262,3 +262,29 @@ describe('POST /api/users', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('guests per account (#155)', () => {
+  it("creates the caller's own guest and hides it from other accounts", async () => {
+    const created = await POST(authedPost({ username: 'Guest 1' }));
+    expect(created.status).toBe(201);
+    const mine = await created.json();
+    expect(mine).toMatchObject({ username: 'Guest 1', is_guest: true, created: true });
+
+    // Malex (id 3) gets a different "Guest 1".
+    const otherToken = await signToken({ userId: 3, username: 'Malex', email: 'malex@test.com' });
+    const otherPost = await POST(post({ username: 'guest 1' }, { authorization: `Bearer ${otherToken}` }));
+    expect(otherPost.status).toBe(201);
+    const theirs = await otherPost.json();
+    expect(theirs.id).not.toBe(mine.id);
+
+    // Each sees only its own in search.
+    expect((await users(await GET(authed('?q=guest%201')))).map((u) => u.id)).toEqual([mine.id]);
+    const otherSearch = await GET(get('?q=guest%201', { authorization: `Bearer ${otherToken}` }));
+    expect((await users(otherSearch)).map((u) => u.id)).toEqual([theirs.id]);
+
+    // Asking again finds the caller's own guest.
+    const again = await POST(authedPost({ username: 'GUEST 1' }));
+    expect(again.status).toBe(200);
+    expect((await again.json()).id).toBe(mine.id);
+  });
+});

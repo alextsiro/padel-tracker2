@@ -16,7 +16,7 @@ class SummaryCache {
             "at" => savedAt == null ? 0 : savedAt,
             "summary" => summary.toData()
         } as Dictionary;
-        Application.Storage.setValue(StatsKeys.CACHE_KEY, value as Application.PropertyValueType);
+        Application.Storage.setValue(StatsKeys.CACHE_KEY, value as Application.Storage.ValueType);
     }
 
     // The cached summary of `username`, with `savedAt` set, or null when
@@ -35,7 +35,7 @@ class SummaryCache {
         if (!(user instanceof String) || !(at instanceof Number) || !(user as String).equals(username)) {
             return null;
         }
-        var summary = WatchSummary.fromData(dict.get("summary"));
+        var summary = WatchSummary.fromData(dict.get("summary") as Object or Null);
         if (summary != null) {
             summary.savedAt = at as Number;
         }

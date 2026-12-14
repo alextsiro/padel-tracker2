@@ -9,6 +9,9 @@ class PadelTrackerApp extends Application.AppBase {
         AppBase.initialize();
     }
 
+    // Runs in the app only, never in the glance, so it may use classes the
+    // glance does not load.
+    (:typecheck(disableGlanceCheck))
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         var menu = new MainMenu();
         return [menu, new MainMenuDelegate(menu)];

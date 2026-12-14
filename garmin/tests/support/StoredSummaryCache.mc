@@ -6,7 +6,7 @@ import Toybox.Lang;
 (:test)
 class StoredSummaryCache {
 
-    private var _value as Application.PropertyValueType or Null;
+    private var _value as Application.Storage.ValueType or Null;
 
     function initialize() {
         _value = Application.Storage.getValue(StatsKeys.CACHE_KEY);

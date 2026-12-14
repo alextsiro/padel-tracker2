@@ -72,7 +72,7 @@ class WatchSummary {
         summary.points = count;
         var items = list as Array;
         for (var i = 0; i < items.size() && summary.top.size() < StatsKeys.MAX_TOP; i++) {
-            var entry = LeaderboardEntry.fromData(items[i]);
+            var entry = LeaderboardEntry.fromData(items[i] as Object or Null);
             if (entry != null) {
                 summary.top.add(entry);
             }

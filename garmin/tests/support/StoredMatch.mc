@@ -6,8 +6,8 @@ import Toybox.Lang;
 (:test)
 class StoredMatch {
 
-    private var _match as Application.PropertyValueType or Null;
-    private var _ended as Application.PropertyValueType or Null;
+    private var _match as Application.Storage.ValueType or Null;
+    private var _ended as Application.Storage.ValueType or Null;
 
     function initialize() {
         _match = Application.Storage.getValue("currentMatch");

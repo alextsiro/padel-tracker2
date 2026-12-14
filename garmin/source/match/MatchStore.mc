@@ -7,7 +7,7 @@ import Toybox.Lang;
 class MatchStore {
 
     static function save(match as PadelMatch, ended as Boolean) as Void {
-        Application.Storage.setValue("currentMatch", match.toDictionary() as Application.PropertyValueType);
+        Application.Storage.setValue("currentMatch", match.toDictionary() as Application.Storage.ValueType);
         Application.Storage.setValue("currentMatchEnded", ended);
     }
 

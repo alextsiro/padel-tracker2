@@ -22,12 +22,18 @@ Tests live in `tests/`, mirroring the source tree, and are named `*.test.ts`:
 |---|---|
 | `lib/*.ts` | `tests/lib/*.test.ts` |
 | `app/api/<route>/route.ts` | `tests/api/<route>.test.ts` |
+| `components/*.tsx` | `tests/components/*.test.ts` |
 
 `tests/helpers.ts` has `freshDb()`, which points the app at a new throwaway SQLite file and returns an initialised client. Call it in `beforeAll`; each test file gets its own database because Vitest isolates files. Never test against `data/padel.db` or a remote database.
 
 Tests can import with the `@/` alias (project root), the same as the app, so route handlers load without mocking their imports.
 
 Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', ...)`; see `tests/lib/auth.test.ts`.
+
+Component tests are `.test.ts` files (Vitest only picks up `*.test.ts`), so they build elements with `createElement` instead of JSX:
+
+- Output that depends only on props: render with `renderToStaticMarkup` from `react-dom/server` and check the HTML; see `tests/components/DashboardGreeting.test.ts`.
+- Clicks, typing, effects and `fetch`: start the file with `// @vitest-environment jsdom` and use the helpers in `tests/components/dom.ts` (`mount`, `click`, `type`, `press`, `submit`), which render with `react-dom/client` inside React's `act`. Stub `fetch` with `vi.stubGlobal` and mock `next/navigation` (`useRouter`, `usePathname`, `useSearchParams`); see `tests/components/Navbar.test.ts`.
 
 ## What must be tested for each change
 
@@ -41,7 +47,7 @@ Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', 
 
 - Threshold: **70%** for lines, statements, functions and branches, set in `vitest.config.mts`. It is never lowered.
 - `npm run test:coverage` prints the report, writes `coverage/lcov.info`, and exits non-zero below the threshold.
-- Coverage is measured over the paths in `coverage.include`. It covers `lib/` and `app/api/` now. When an area gets its first tests (for example `components/`), add it to `coverage.include` in the same pull request so the gate applies to it from then on. Do not remove paths from the list.
+- Coverage is measured over the paths in `coverage.include`. It covers `lib/`, `app/api/` and `components/` now. When an area gets its first tests (for example the pages in `app/`), add it to `coverage.include` in the same pull request so the gate applies to it from then on. Do not remove paths from the list.
 
 ## Garmin watch app tests
 

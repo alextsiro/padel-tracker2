@@ -128,15 +128,15 @@ describe('name helpers', () => {
     expect(legacyNameKey('Ann\u200B')).toBe('ann\u200B');
   });
 
-  it('builds a guest email slug, with a fallback for symbol-only names', () => {
+  it('builds a guest email slug, with a hash fallback for symbol-only names (#182)', () => {
     expect(guestEmailFor('Ann Lee!')).toBe('guest+ann-lee@players.local');
-    expect(guestEmailFor('!!!')).toBe('guest+player@players.local');
+    expect(guestEmailFor('!!!')).toMatch(/^guest\+x[0-9a-f]{12}@players\.local$/);
   });
 
   it('puts the owner id in the email of a guest that belongs to an account (#155)', () => {
     expect(guestEmailFor('Ann Lee!', 7)).toBe('guest+7+ann-lee@players.local');
     expect(guestEmailFor('Ann-Lee', 7)).toBe(guestEmailFor('Ann Lee', 7));
-    expect(guestEmailFor('!!!', 7)).toBe('guest+7+player@players.local');
+    expect(guestEmailFor('!!!', 7)).toMatch(/^guest\+7\+x[0-9a-f]{12}@players\.local$/);
     expect(guestEmailFor('Guest 1', 7)).not.toBe(guestEmailFor('Guest 1', 8));
   });
 });

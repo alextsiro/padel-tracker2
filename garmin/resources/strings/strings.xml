@@ -43,4 +43,8 @@
     <string id="ResultHint">START: save, BACK: undo</string>
     <string id="ResumeTitle">Unfinished match</string>
     <string id="ResumeResume">Resume</string>
+    <!-- Result guard, Leave and the stored match prompt (#142) -->
+    <string id="MatchLeave">Leave</string>
+    <string id="MatchLeaveHint">Resume later</string>
+    <string id="NewMatchDiscard">Discard, start new</string>
 </strings>

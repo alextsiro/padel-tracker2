@@ -13,7 +13,7 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
 | `source/api/` | `ApiClient` (the only code that calls the server), `ApiResult`, `ApiStatus` (response code mapping) and `TokenStore` (token and username in `Application.Storage`) |
 | `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), and the thin `LinkWatchView`, `LinkWatchDelegate` and `LinkWatchScreen` |
-| `source/match/` | Live scoring: `MatchController` (points, undo, end, discard, resume), `MatchSetup` (new-match options), `MatchStore` (the match in `Application.Storage`), `ScoreFormat`, `MatchTeam` and `MatchEvent` hold logic; `MatchSetupMenu`, `MatchView`, `MatchDelegate`, `MatchMenu`, `ResumeMenu`, their delegates, `MatchScreens` and `MatchFeedback` (vibration) are UI |
+| `source/match/` | Live scoring: `MatchController` (points, undo, end, leave, discard, resume, the Save guard), `MatchSetup` (new-match options), `MatchStore` (the match in `Application.Storage`), `ScoreFormat`, `MatchTeam`, `MatchEvent` and `MatchTiming` hold logic; `MatchSetupMenu`, `MatchView`, `MatchDelegate`, `MatchMenu`, `ResumeMenu`, `NewMatchMenu`, their delegates, `MatchScreens` and `MatchFeedback` (vibration) are UI |
 | `source/stats/` | `WatchSummary` and `LeaderboardEntry` (parse `GET /api/watch/summary`), `SummaryCache` (last summary in `Application.Storage`), `SummaryFlow` and `StatsState` (screen states), `StatsFormat` (text and scroll helpers), `StatsController` (request and cache), the thin `StatsView`, `LeaderboardView`, `MyStatsView`, `StatsDelegate` and `StatsScreen`, and `StatsGlanceView` |
 | `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
@@ -69,10 +69,12 @@ On the score screen the top half is "Us" and the bottom half "Them": points in l
 | UP, or tap the top half | Point for Us | (nothing) |
 | DOWN, or tap the bottom half | Point for Them | (nothing; a tap saves) |
 | BACK | Undo the last point | Undo the last point (or End match) and return to scoring |
-| START | Match menu: Undo, End match, Discard | Save (placeholder: clears the match until the submit flow, #100) |
-| Long-press UP (MENU), or a long touch | Match menu | Match menu: Undo, Discard |
+| START | Match menu: Undo, End match, Leave, Discard | Save (placeholder: clears the match until the submit flow, #100) |
+| Long-press UP (MENU), or a long touch | Match menu | Match menu: Undo, Leave, Discard |
 
-Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). The match is saved with `MatchStore` after every change; when the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later).
+Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). For 1.5 seconds after the match ends (match point or End match) the result screen ignores Save, so a quick second tap after the match point does not save it (`MatchTiming.RESULT_GUARD_MS`).
+
+The match is saved with `MatchStore` after every change. **Leave** in the match menu returns to the main menu and keeps the match. When the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later). **New match** while a match is stored asks the same (**Resume** or **Discard, start new**) instead of overwriting it; back keeps it. After **Discard, start new** the stored match is replaced only when **Start** is pressed on the setup screen, so back there still keeps it.
 
 ## Linking the watch
 

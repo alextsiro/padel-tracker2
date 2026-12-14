@@ -1,7 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// Handles a selection in the main menu. "New match" opens the match setup,
+// Handles a selection in the main menu. "New match" opens the match setup
+// (or asks first when a match is stored),
 // "Link watch" opens the pairing screen and "Unlink" forgets the token;
 // Leaderboard and My stats open their screens. The back button returns to
 // the menu.
@@ -16,9 +17,7 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         if (item.getId() == :newMatch) {
-            var setup = new MatchSetup();
-            var setupMenu = new MatchSetupMenu(setup);
-            WatchUi.pushView(setupMenu, new MatchSetupDelegate(setupMenu, setup), WatchUi.SLIDE_LEFT);
+            MatchScreens.openNewMatch();
             return;
         }
         if (item.getId() == :account) {

@@ -160,6 +160,19 @@ describe('createPairing', () => {
     ]);
   });
 
+  it('counts a NAT64 address as its embedded IPv4 client', async () => {
+    for (let i = 0; i < CODE_RATE_LIMIT; i++) {
+      expect((await createPairing(db, '64:ff9b::192.0.2.151', NOW)).ok).toBe(true);
+    }
+    expect(await createPairing(db, '192.0.2.151', NOW)).toEqual({ ok: false, retryAfter: expect.any(Number) });
+    expect((await createPairing(db, '64:ff9b::192.0.2.152', NOW)).ok).toBe(true);
+    const { rows } = await db.execute(`SELECT key, count FROM rate_limits WHERE key LIKE 'device-code:ip:192.0.2.15%'`);
+    expect(rows.map((r) => [r.key, Number(r.count)])).toEqual([
+      ['device-code:ip:192.0.2.151', CODE_RATE_LIMIT + 1],
+      ['device-code:ip:192.0.2.152', 1],
+    ]);
+  });
+
   it('puts callers whose IP is unknown in one generous site-wide bucket, and warns once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(SITE_CODE_RATE_LIMIT).toBeGreaterThan(CODE_RATE_LIMIT);

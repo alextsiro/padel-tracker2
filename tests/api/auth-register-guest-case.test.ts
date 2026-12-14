@@ -4,6 +4,11 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { POST as register } from '@/app/api/auth/register/route';
 
+// Register hashes passwords at bcrypt cost 12; at cost 4 the parallel
+// registrations here stay well inside the timeout on a busy machine (#122).
+// Hashes are still real bcrypt, so login and compare() work as usual.
+vi.mock('bcryptjs', () => import('../fast-bcrypt'));
+
 // Issue #112: legacy data can hold two guests whose names differ only in
 // case. users.username has a case-sensitive UNIQUE, so claiming the
 // lowest-id guest and renaming it to the other guest's exact name must

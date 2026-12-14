@@ -1,8 +1,12 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@libsql/client';
 import { freshDb, insertMatch } from '../helpers';
 import { findOrCreatePlayer } from '../../lib/players';
 import { backfillMatchPlayers, computeLeaderboard } from '../../lib/stats';
+
+// Guests are hashed at bcrypt cost 4 instead of 10, so creating dozens of
+// them stays fast on a busy machine (#122). No test here checks a password.
+vi.mock('bcryptjs', () => import('../fast-bcrypt'));
 
 let db: Client;
 const ids: Record<string, number> = {};
@@ -14,12 +18,14 @@ async function link(matchId: number, names: [string, string, string, string]) {
     [2, 1],
     [2, 2],
   ];
-  for (let i = 0; i < 4; i++) {
-    await db.execute({
+  // One write transaction for the four links instead of four commits (#122).
+  await db.batch(
+    slots.map(([team, position], i) => ({
       sql: `INSERT INTO match_players (match_id, user_id, team, position) VALUES (?, ?, ?, ?)`,
-      args: [matchId, ids[names[i]], slots[i][0], slots[i][1]],
-    });
-  }
+      args: [matchId, ids[names[i]], team, position],
+    })),
+    'write'
+  );
 }
 
 beforeAll(async () => {
@@ -33,6 +39,14 @@ beforeAll(async () => {
   await link(await insertMatch(db, m2, [0, 2], ids.Alex), m2);
   const m3: [string, string, string, string] = ['Alex', 'Dana', 'Bob', 'Cara'];
   await link(await insertMatch(db, m3, [1, 1], ids.Alex), m3);
+});
+
+describe('test setup', () => {
+  it('creates guests with the cheap bcrypt cost from tests/fast-bcrypt.ts', async () => {
+    // Guards the speed-up from #122: without the mock each guest costs a cost-10 hash.
+    const { rows } = await db.execute({ sql: `SELECT password FROM users WHERE id = ?`, args: [ids.Alex] });
+    expect(String(rows[0].password)).toMatch(/^\$2[aby]\$04\$/);
+  });
 });
 
 describe('computeLeaderboard', () => {

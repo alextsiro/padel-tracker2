@@ -186,6 +186,27 @@ describe('POST /api/matches', () => {
       await db.execute('DROP TRIGGER IF EXISTS fail_last_link');
     }
   });
+  it('records "Ann Lee" and "Ann-Lee" as one guest per account (#62)', async () => {
+    const first = await POST(post(body({ team2_player2: { username: 'Ann Lee' } })));
+    expect(first.status).toBe(201);
+    const guest = (await first.json()).players[3];
+    expect(guest.username).toBe('Ann Lee');
+
+    // The web form's { username } and the watch's plain string find the same guest.
+    for (const player of [{ username: 'Ann-Lee' }, 'ann  lee', 'ANN_LEE']) {
+      const res = await POST(post(body({ team2_player2: player })));
+      expect(res.status).toBe(201);
+      expect((await res.json()).players[3]).toEqual(guest);
+    }
+
+    // Bob's "Ann-Lee" is his own guest, not Alex's.
+    const bobToken = await signToken({ userId: ids.Bob, username: 'Bob', email: 'bob@test.com' });
+    const bob = await POST(post(body({ team2_player2: 'Ann-Lee' }), bobToken));
+    expect(bob.status).toBe(201);
+    const bobGuest = (await bob.json()).players[3];
+    expect(bobGuest.username).toBe('Ann-Lee');
+    expect(bobGuest.id).not.toBe(guest.id);
+  });
 });
 
 describe('POST /api/matches with an idempotency key', () => {

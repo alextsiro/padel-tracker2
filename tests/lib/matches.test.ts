@@ -842,3 +842,80 @@ describe('guests per account (#155)', () => {
     expect((result as { players: { id: number }[] }).players[3].id).toBe(players[3].id);
   });
 });
+
+describe('guest names that differ only in punctuation or spacing (#62)', () => {
+  // Owner decision on #62: such names are one guest of the recording account,
+  // because they share its guest email guest+<ownerId>+<slug>@players.local.
+  const variants = ['Ann-Lee', 'ann  lee', 'ANN_LEE', ' Ann.Lee ', 'ann--lee!'];
+
+  async function annLeeGuests(): Promise<{ id: number; username: string; owner: number; email: string }[]> {
+    const { rows } = await db.execute(
+      `SELECT id, username, guest_owner_id, email FROM users
+       WHERE is_guest = 1 AND email LIKE 'guest+%+ann-lee@players.local' ORDER BY id`
+    );
+    return rows.map((r) => ({
+      id: Number(r.id),
+      username: String(r.username),
+      owner: Number(r.guest_owner_id),
+      email: String(r.email),
+    }));
+  }
+
+  it('resolves every variant to the first guest, typed as { username } or as a plain string', async () => {
+    const first = await recordMatch(db, input({ team2_player2: { username: 'Ann Lee' } }), ids.Alex);
+    const guestId = first.players[3].id;
+    expect(first.players[3].username).toBe('Ann Lee');
+
+    for (const name of variants) {
+      const web = await recordMatch(db, input({ team2_player2: { username: name } }), ids.Alex);
+      expect(web.players[3]).toEqual({ id: guestId, username: 'Ann Lee' });
+      const watch = await recordMatch(db, input({ team2_player2: name }), ids.Alex);
+      expect(watch.players[3]).toEqual({ id: guestId, username: 'Ann Lee' });
+    }
+
+    // One guest row, named as first entered, and every match links it.
+    expect(await annLeeGuests()).toEqual([
+      { id: guestId, username: 'Ann Lee', owner: ids.Alex, email: `guest+${ids.Alex}+ann-lee@players.local` },
+    ]);
+    const links = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM match_players WHERE user_id = ?', args: [guestId] });
+    expect(Number(links.rows[0].n)).toBe(1 + 2 * variants.length);
+  });
+
+  it('refuses two variants in one match as the same person and creates nothing', async () => {
+    const users = await count('users');
+    for (const [a, b] of [
+      ['Bo Day', 'Bo-Day'],
+      [{ username: 'Bo Day' }, 'bo_day'],
+      ['Ann Lee', { username: 'ann-lee' }],
+    ] as const) {
+      const err = await recordMatch(db, input({ team2_player1: a, team2_player2: b }), ids.Alex).catch((e) => e);
+      expect(err).toBeInstanceOf(MatchInputError);
+      expect(err.message).toBe('All four players must be different people');
+    }
+    expect(await count('users')).toBe(users);
+    expect(await count('matches')).toBe(0);
+  });
+
+  it('keeps the same names recorded by another account a separate guest', async () => {
+    const [alexGuest] = await annLeeGuests();
+    const cara = input({ team1_player1: { userId: ids.Cara }, team2_player1: { userId: ids.Alex } });
+
+    const viaWatch = await recordMatch(db, { ...cara, team2_player2: 'Ann-Lee' }, ids.Cara);
+    const caraGuest = viaWatch.players[3];
+    expect(caraGuest.username).toBe('Ann-Lee');
+    expect(caraGuest.id).not.toBe(alexGuest.id);
+
+    for (const name of ['Ann Lee', 'ann  lee']) {
+      const viaWeb = await recordMatch(db, { ...cara, team2_player2: { username: name } }, ids.Cara);
+      expect(viaWeb.players[3]).toEqual(caraGuest);
+    }
+    // Alex's own "Ann-Lee" is still his guest.
+    const alex = await recordMatch(db, input({ team2_player2: 'Ann-Lee' }), ids.Alex);
+    expect(alex.players[3].id).toBe(alexGuest.id);
+
+    expect(await annLeeGuests()).toEqual([
+      alexGuest,
+      { id: caraGuest.id, username: 'Ann-Lee', owner: ids.Cara, email: `guest+${ids.Cara}+ann-lee@players.local` },
+    ]);
+  });
+});

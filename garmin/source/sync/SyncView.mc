@@ -52,6 +52,9 @@ class SyncView extends WatchUi.View {
         if (outcome == SyncState.OUTCOME_WAITING) {
             return load(Rez.Strings.SyncWaiting);
         }
+        if (outcome == SyncState.OUTCOME_OTHER_ACCOUNT) {
+            return load(Rez.Strings.SyncOtherAccount);
+        }
         if (outcome == SyncState.OUTCOME_SAVED) {
             return load(Rez.Strings.SyncSaved);
         }

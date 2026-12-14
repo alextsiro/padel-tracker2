@@ -2,7 +2,8 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // The Sync screen: Send now, then one entry per queued match ("2-1 vs Bea,
-// Cy"), marked Waiting or with the server's reason for refusing it.
+// Cy"), marked Waiting, Other account (saved under another account: not
+// sent, only discarded) or with the server's reason for refusing it.
 class QueueMenu extends WatchUi.Menu2 {
 
     // Queued matches listed after Send now.
@@ -29,10 +30,14 @@ class QueueMenu extends WatchUi.Menu2 {
         var entries = MatchQueue.all();
         var template = load(Rez.Strings.QueueEntry);
         var missing = load(Rez.Strings.LineupChoose);
+        var userId = TokenStore.userId();
+        var username = TokenStore.username();
         for (var i = 0; i < entries.size(); i++) {
             var entry = entries[i];
             var status = load(Rez.Strings.QueueWaiting);
-            if (entry.isRefused()) {
+            if (entry.isOtherAccount(userId, username)) {
+                status = load(Rez.Strings.QueueOtherAccount);
+            } else if (entry.isRefused()) {
                 var error = entry.error;
                 status = error == null ? load(Rez.Strings.QueueRefused) : error;
             }

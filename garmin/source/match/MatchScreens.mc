@@ -42,6 +42,6 @@ module MatchScreens {
     function showMainMenu() as Void {
         var menu = new MainMenu();
         WatchUi.switchToView(menu, new MainMenuDelegate(menu), WatchUi.SLIDE_IMMEDIATE);
-        SyncScreens.syncInBackground(menu.method(:refresh));
+        SyncScreens.syncInBackground(menu);
     }
 }

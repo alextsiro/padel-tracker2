@@ -1,7 +1,7 @@
 import Toybox.Lang;
 
-// An ApiClient for tests that holds the callback of a GET without sending
-// it, like a request still in flight. The test then answers it by calling
+// An ApiClient for tests that holds the callback of a GET or a POST without
+// sending it, like a request still in flight. The test then answers it by calling
 // onResponse, as Communications would.
 (:test)
 class DeferredApiClient extends ApiClient {
@@ -16,5 +16,9 @@ class DeferredApiClient extends ApiClient {
     function get(path as String, callback as Method) as Void {
         paths.add(path);
         _callback = callback;
+    }
+
+    function postWithKey(path as String, body as Dictionary, key as String or Null, callback as Method) as Void {
+        get(path, callback);
     }
 }

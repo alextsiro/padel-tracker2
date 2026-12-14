@@ -1,7 +1,8 @@
 import Toybox.Lang;
 
-// An ApiClient for tests: records POSTs and answers them at once with the
-// queued responses, without touching the network.
+// An ApiClient for tests: records POSTs and GETs and answers them at once
+// with the queued responses, without touching the network. A request
+// without a queued response is only recorded.
 (:test)
 class FakeApiClient extends ApiClient {
 
@@ -23,8 +24,12 @@ class FakeApiClient extends ApiClient {
     }
 
     function post(path as String, body as Dictionary, callback as Method) as Void {
-        paths.add(path);
         lastBody = body;
+        get(path, callback);
+    }
+
+    function get(path as String, callback as Method) as Void {
+        paths.add(path);
         if (_responses.size() > 0) {
             var response = _responses[0];
             _responses = _responses.slice(1, null);

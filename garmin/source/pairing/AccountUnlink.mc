@@ -6,8 +6,8 @@ import Toybox.Lang;
 module AccountUnlink {
 
     // Forgets the account through Session.forget(): the device token, the
-    // cached stats summary and the cached player list. Matches waiting to be
-    // sent are kept.
+    // username and user id, the cached stats summary and the cached player
+    // list. Matches waiting to be sent are kept.
     function forget() as Void {
         Session.forget();
     }

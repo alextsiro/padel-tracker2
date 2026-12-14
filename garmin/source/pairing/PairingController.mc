@@ -64,6 +64,8 @@ class PairingController {
             TokenStore.save(token, username);
             // Keep the secret in one place only.
             flow.token = null;
+            // Store the user id, so matches send "me" by id (#156).
+            new AccountIdLoader(_client, null).start();
         }
         schedulePoll();
         notify();

@@ -1,8 +1,15 @@
 import Toybox.Lang;
 
 // A finished match waiting to be sent to the server: its idempotency key,
-// the picked players, the sets won by each team and whether the server
-// refused it (with the server's error message).
+// the picked players, the sets won by each team, whether the server
+// refused it (with the server's error message) and the account it belongs
+// to.
+//
+// The account is the one linked when the match was saved: its user id and,
+// as a fallback while the id is not known yet, its username. A match saved
+// while the watch was not linked, or queued before matches recorded their
+// account (#156), has neither: it is bound to the first account that sends
+// it (MatchSync), so it is never sent as two different accounts.
 class QueuedMatch {
 
     var key as String;
@@ -14,6 +21,9 @@ class QueuedMatch {
     var status as Number;
     // The server's error for a refused match, when it sent one.
     var error as String or Null;
+    // The account the match belongs to, or null while it is not bound.
+    var accountId as Number or Null;
+    var accountName as String or Null;
 
     function initialize(matchKey as String, players as Lineup, us as Number, them as Number) {
         key = matchKey;
@@ -22,11 +32,51 @@ class QueuedMatch {
         setsThem = them;
         status = SyncKeys.STATUS_PENDING;
         error = null;
+        accountId = null;
+        accountName = null;
     }
 
     // The entry for a finished match.
     static function fromMatch(matchKey as String, match as PadelMatch) as QueuedMatch {
         return new QueuedMatch(matchKey, new Lineup(), match.sets(MatchTeam.US), match.sets(MatchTeam.THEM));
+    }
+
+    // Binds the match to the account `userId` / `username` (either may be
+    // null when unknown), filling only what is not set yet. Returns true when
+    // something changed.
+    function bindTo(userId as Number or Null, username as String or Null) as Boolean {
+        var changed = false;
+        if (accountId == null && userId != null) {
+            accountId = userId;
+            changed = true;
+        }
+        if (accountName == null && username != null) {
+            accountName = username;
+            changed = true;
+        }
+        return changed;
+    }
+
+    // True when the match belongs to an account other than the linked one
+    // (`userId` / `username`, null when unknown): such a match is not sent
+    // and can only be discarded. Compares ids when both are known, else
+    // usernames; a match that is not bound belongs to no other account.
+    function isOtherAccount(userId as Number or Null, username as String or Null) as Boolean {
+        var mine = accountId;
+        if (mine != null && userId != null) {
+            return mine != userId;
+        }
+        var myName = accountName;
+        if (myName != null && username != null) {
+            return !myName.equals(username);
+        }
+        return false;
+    }
+
+    // True when Change players is offered: the server refused the match and
+    // it belongs to the linked account (or to none yet).
+    function canChangePlayers(userId as Number or Null, username as String or Null) as Boolean {
+        return isRefused() && !isOtherAccount(userId, username);
     }
 
     function isRefused() as Boolean {
@@ -57,10 +107,19 @@ class QueuedMatch {
         if (message != null) {
             data.put("error", message);
         }
+        var id = accountId;
+        if (id != null) {
+            data.put("accountId", id);
+        }
+        var name = accountName;
+        if (name != null) {
+            data.put("accountName", name);
+        }
         return data;
     }
 
-    // Reads toData(); null when the key or the sets cannot be read.
+    // Reads toData(); null when the key or the sets cannot be read. An
+    // account that cannot be read is left unset.
     static function fromData(data as Object or Null) as QueuedMatch or Null {
         if (!(data instanceof Dictionary)) {
             return null;
@@ -79,6 +138,10 @@ class QueuedMatch {
             var message = dict.get("error") as Object or Null;
             entry.refuse(message instanceof String ? message as String : null);
         }
+        var id = dict.get("accountId") as Object or Null;
+        var name = dict.get("accountName") as Object or Null;
+        entry.bindTo(id instanceof Number ? id as Number : null,
+            name instanceof String && (name as String).length() > 0 ? name as String : null);
         return entry;
     }
 }

@@ -10,7 +10,9 @@ class PadelTrackerApp extends Application.AppBase {
     }
 
     // Starts on the main menu, or on the resume prompt when a match is
-    // stored from an earlier session. Runs in the app only, never in the
+    // stored from an earlier session. On the main menu, queued matches are
+    // sent in the background (after the resume prompt, MatchScreens does
+    // it when it shows the main menu). Runs in the app only, never in the
     // glance, so it may use classes the glance does not load.
     (:typecheck(disableGlanceCheck))
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
@@ -19,6 +21,7 @@ class PadelTrackerApp extends Application.AppBase {
             return [new ResumeMenu(), new ResumeMenuDelegate(stored)];
         }
         var menu = new MainMenu();
+        SyncScreens.syncInBackground(menu.method(:refresh));
         return [menu, new MainMenuDelegate(menu)];
     }
 

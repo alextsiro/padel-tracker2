@@ -1,0 +1,225 @@
+import Toybox.Lang;
+import Toybox.Test;
+
+// Run No Evil tests for MatchController (garmin/source/match/MatchController.mc).
+
+// A new best-of-1, golden point match with "Us" serving.
+(:debug)
+function matchControllerNew(bestOf as Number) as MatchController {
+    var setup = new MatchSetup();
+    if (bestOf == 1) {
+        setup.toggleSets();
+    }
+    return MatchController.start(setup);
+}
+
+// The team wins `count` points in a row; returns the event of the last one.
+(:debug)
+function matchControllerPoints(controller as MatchController, team as Number, count as Number) as Number {
+    var event = MatchEvent.NONE;
+    for (var i = 0; i < count; i++) {
+        event = controller.pointFor(team);
+    }
+    return event;
+}
+
+(:test)
+function matchControllerPointForUs(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    Test.assertEqual(controller.pointFor(MatchTeam.US), MatchEvent.POINT);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.US), 15);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.THEM), 0);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerPointForThem(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    Test.assertEqual(controller.pointFor(MatchTeam.THEM), MatchEvent.POINT);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.THEM), 15);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.US), 0);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerSavesAfterEveryPoint(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    var stored = MatchStore.load();
+    Test.assert(stored != null);
+    Test.assertEqual((stored as PadelMatch).pointCount(), 0);
+    controller.pointFor(MatchTeam.US);
+    controller.pointFor(MatchTeam.THEM);
+    stored = MatchStore.load();
+    Test.assertEqual((stored as PadelMatch).pointCount(), 2);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerReportsGameSetAndMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    Test.assertEqual(matchControllerPoints(controller, MatchTeam.US, 3), MatchEvent.POINT);
+    Test.assertEqual(controller.pointFor(MatchTeam.US), MatchEvent.GAME);
+    // Four more love games: 5-0.
+    Test.assertEqual(matchControllerPoints(controller, MatchTeam.US, 16), MatchEvent.GAME);
+    Test.assert(!controller.isOver());
+    // The sixth game wins the only set and the match.
+    Test.assertEqual(matchControllerPoints(controller, MatchTeam.US, 4), MatchEvent.MATCH);
+    Test.assert(controller.isOver());
+    Test.assert(!controller.isEndedEarly());
+    Test.assertEqual(controller.match.winner(), MatchTeam.US);
+    // No more points once the match is over.
+    Test.assertEqual(controller.pointFor(MatchTeam.THEM), MatchEvent.NONE);
+    Test.assertEqual(controller.match.pointCount(), 24);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerReportsASetInBestOfThree(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    matchControllerPoints(controller, MatchTeam.THEM, 20);
+    Test.assertEqual(matchControllerPoints(controller, MatchTeam.THEM, 4), MatchEvent.SET);
+    Test.assertEqual(controller.match.sets(MatchTeam.THEM), 1);
+    Test.assert(!controller.isOver());
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerUndoesTheLastPoint(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    Test.assert(!controller.undo());
+    controller.pointFor(MatchTeam.US);
+    controller.pointFor(MatchTeam.THEM);
+    Test.assert(controller.undo());
+    Test.assertEqual(controller.match.pointCount(), 1);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.US), 15);
+    Test.assertEqual(controller.match.pointScore(MatchTeam.THEM), 0);
+    Test.assertEqual((MatchStore.load() as PadelMatch).pointCount(), 1);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerUndoReopensAWonMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    matchControllerPoints(controller, MatchTeam.US, 24);
+    Test.assert(controller.isOver());
+    Test.assert(controller.undo());
+    Test.assert(!controller.isOver());
+    Test.assertEqual(controller.match.games(MatchTeam.US), 5);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerEndsTheMatchEarly(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.US);
+    Test.assert(controller.endMatch());
+    Test.assert(controller.isOver());
+    Test.assert(controller.isEndedEarly());
+    Test.assert(MatchStore.isEnded());
+    // No points after the end, and it cannot end twice.
+    Test.assertEqual(controller.pointFor(MatchTeam.US), MatchEvent.NONE);
+    Test.assert(!controller.endMatch());
+    // Undo goes back to scoring and keeps the point.
+    Test.assert(controller.undo());
+    Test.assert(!controller.isOver());
+    Test.assert(!MatchStore.isEnded());
+    Test.assertEqual(controller.match.pointCount(), 1);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerCannotEndAWonMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    matchControllerPoints(controller, MatchTeam.THEM, 24);
+    Test.assert(!controller.endMatch());
+    Test.assert(!controller.isEndedEarly());
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerDiscardsTheMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.US);
+    controller.discard();
+    Test.assert(MatchStore.load() == null);
+    Test.assert(MatchController.resume() == null);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerFinishClearsTheStoredMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(1);
+    matchControllerPoints(controller, MatchTeam.US, 24);
+    controller.finish();
+    Test.assert(MatchController.resume() == null);
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerResumesAStoredMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var setup = new MatchSetup();
+    setup.toggleDecidingPoint();
+    setup.toggleFirstServer();
+    var controller = MatchController.start(setup);
+    controller.pointFor(MatchTeam.THEM);
+    controller.pointFor(MatchTeam.THEM);
+    controller.pointFor(MatchTeam.US);
+
+    var resumed = MatchController.resume();
+    Test.assert(resumed != null);
+    var match = (resumed as MatchController).match;
+    Test.assertEqual(match.pointCount(), 3);
+    Test.assertEqual(match.pointScore(MatchTeam.THEM), 30);
+    Test.assertEqual(match.pointScore(MatchTeam.US), 15);
+    Test.assert(!match.isGoldenPoint());
+    Test.assertEqual(match.server(), MatchTeam.THEM);
+    Test.assert(!(resumed as MatchController).isOver());
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerResumesAnEndedMatch(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    var controller = matchControllerNew(3);
+    controller.pointFor(MatchTeam.US);
+    controller.endMatch();
+    var resumed = MatchController.resume() as MatchController;
+    Test.assert(resumed.isOver());
+    Test.assert(resumed.isEndedEarly());
+    saved.restore();
+    return true;
+}
+
+(:test)
+function matchControllerResumesNothingWhenStorageIsEmpty(logger as Test.Logger) as Boolean {
+    var saved = new StoredMatch();
+    MatchStore.clear();
+    Test.assert(MatchController.resume() == null);
+    Test.assert(!MatchStore.isEnded());
+    saved.restore();
+    return true;
+}

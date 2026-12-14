@@ -7,8 +7,11 @@ function scoreFormatShowsPointsAndAdvantage(logger as Test.Logger) as Boolean {
     Test.assert("0".equals(ScoreFormat.points(match, MatchTeam.US, "AD")));
     match.pointWonBy(MatchTeam.US);
     Test.assert("15".equals(ScoreFormat.points(match, MatchTeam.US, "AD")));
+    match.undo();
+    // 3-3 (deuce), then a point for Us: advantage.
     padelMatchAlternatePoints(match, 6);
-    // 4-3 to Us: advantage.
+    Test.assert("40".equals(ScoreFormat.points(match, MatchTeam.US, "AD")));
+    match.pointWonBy(MatchTeam.US);
     Test.assert("AD".equals(ScoreFormat.points(match, MatchTeam.US, "AD")));
     Test.assert("40".equals(ScoreFormat.points(match, MatchTeam.THEM, "AD")));
     return true;

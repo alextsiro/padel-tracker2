@@ -22,6 +22,10 @@ module SyncKeys {
 
     // Players kept from GET /api/watch/players; the server sends at most 20.
     const MAX_PLAYERS = 20;
+    // Most matches kept in the queue; Save refuses a new one beyond this
+    // (the match stays on the watch until the queue is synced).
+    const MAX_QUEUE = 25;
+
     // "Guest" entries offered after the player list.
     const GUESTS = 3;
 }

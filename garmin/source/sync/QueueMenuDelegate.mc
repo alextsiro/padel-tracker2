@@ -2,7 +2,7 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Input on the Sync screen: Send now opens the sync screen; a queued match
-// opens its menu (Change players, Discard). Back returns to the main menu.
+// opens its menu (Change players for a refused one, Discard). Back returns to the main menu.
 class QueueMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function initialize() {
@@ -16,7 +16,11 @@ class QueueMenuDelegate extends WatchUi.Menu2InputDelegate {
             return;
         }
         if (id instanceof String) {
-            WatchUi.pushView(new QueueEntryMenu(), new QueueEntryDelegate(id as String), WatchUi.SLIDE_LEFT);
+            var entry = MatchQueue.find(id as String);
+            if (entry != null) {
+                WatchUi.pushView(new QueueEntryMenu(entry.isRefused()), new QueueEntryDelegate(id as String),
+                    WatchUi.SLIDE_LEFT);
+            }
         }
     }
 }

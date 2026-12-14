@@ -22,5 +22,6 @@
     <string id="QueueEntry">$1$ vs $2$</string>
     <string id="QueueWaiting">Waiting</string>
     <string id="QueueRefused">Refused</string>
+    <string id="SyncQueueFull">Sync queue full. Sync first.</string>
     <string id="QueueChangePlayers">Change players</string>
 </strings>

@@ -85,7 +85,9 @@ The match is saved with `MatchStore` after every change. **Leave** in the match 
 
 - **Saved**: the server recorded it and it left the queue.
 - **Saved on watch, will sync**: no connection, a server error or no server set. It stays in the queue and is sent again when the app starts (on the main menu) and from **Sync (n)**. Without a linked account it says so; it is sent once the watch is linked.
-- **Not saved: <reason>**: the server refused it (a `4xx` other than `401`, `408` and `429`, for example two identical players). It stays under **Sync (n)**, marked with the reason, and is never sent again on its own: pick **Change players** (Save match sends it again) or **Discard**.
+- **Not saved: <reason>**: the server refused it (a `4xx` other than `401`, `408` and `429`, for example two identical players). It stays under **Sync (n)**, marked with the reason, and is never sent again on its own: pick **Change players** (Save match sends it again) or **Discard**. Change players is offered only for refused matches: a waiting match may already be recorded with its answer lost, and resending it would keep the old players.
+
+The queue holds at most 25 matches (`SyncKeys.MAX_QUEUE`). When it is full, Save match says "Sync queue full. Sync first." and keeps the match on the watch (still stored, so it is offered again) until a sync makes room.
 
 A `401` while saving or loading players clears the token and opens **Link watch**, as on the stats screens; the queued matches are kept. **Unlink** forgets the cached player list. **Sync (n)** lists the queued matches (`2-1 vs Cy, Guest 1`, Waiting or the refusal reason) with **Send now** on top.
 

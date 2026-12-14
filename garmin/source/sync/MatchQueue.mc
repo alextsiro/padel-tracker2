@@ -48,16 +48,21 @@ class MatchQueue {
     }
 
     // Adds `entry`, or replaces the match with the same key (so a match is
-    // never queued twice).
-    static function put(entry as QueuedMatch) as Void {
+    // never queued twice). Returns false, changing nothing, when `entry` is
+    // new and the queue already holds SyncKeys.MAX_QUEUE matches.
+    static function put(entry as QueuedMatch) as Boolean {
         var entries = all();
         var index = indexOf(entries, entry.key);
         if (index < 0) {
+            if (entries.size() >= SyncKeys.MAX_QUEUE) {
+                return false;
+            }
             entries.add(entry);
         } else {
             entries[index] = entry;
         }
         write(entries);
+        return true;
     }
 
     // Removes the match with `key`, if it is there.

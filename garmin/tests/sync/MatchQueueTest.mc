@@ -99,3 +99,27 @@ function playerCacheKeepsTheListPerAccount(logger as Test.Logger) as Boolean {
     saved.restore();
     return true;
 }
+
+(:test)
+function matchQueueRefusesANewMatchWhenFull(logger as Test.Logger) as Boolean {
+    var saved = new StoredSyncData();
+    saved.clear();
+    for (var i = 0; i < SyncKeys.MAX_QUEUE; i++) {
+        Test.assert(MatchQueue.put(SyncFixtures.entry("k" + i)));
+    }
+    Test.assertEqual(MatchQueue.count(), 25);
+    // A new match is refused and nothing changes ...
+    Test.assert(!MatchQueue.put(SyncFixtures.entry("new")));
+    Test.assertEqual(MatchQueue.count(), 25);
+    Test.assert(MatchQueue.find("new") == null);
+    // ... but a queued match can still be corrected ...
+    var corrected = new QueuedMatch("k3", SyncFixtures.lineup(), 0, 2);
+    Test.assert(MatchQueue.put(corrected));
+    Test.assertEqual((MatchQueue.find("k3") as QueuedMatch).setsThem, 2);
+    // ... and once one is sent there is room again.
+    MatchQueue.remove("k0");
+    Test.assert(MatchQueue.put(SyncFixtures.entry("new")));
+    Test.assertEqual(MatchQueue.count(), 25);
+    saved.restore();
+    return true;
+}

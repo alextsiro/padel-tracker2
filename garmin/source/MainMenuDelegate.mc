@@ -44,6 +44,6 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             new StatsScreen(_menu.method(:refresh)).openMyStats();
             return;
         }
-        WatchUi.pushView(new PlaceholderView(), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+        WatchUi.pushView(new PlaceholderView(Rez.Strings.ComingSoon), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
     }
 }

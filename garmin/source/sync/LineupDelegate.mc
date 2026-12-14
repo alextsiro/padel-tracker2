@@ -3,7 +3,8 @@ import Toybox.WatchUi;
 
 // Input on the Players screen. A position opens the player picker; Save
 // match (once all three are picked) puts the match in MatchQueue and
-// replaces this screen with the sync screen. Back returns to the result
+// replaces this screen with the sync screen; when the queue is full it says
+// so and keeps the match. Back returns to the result
 // screen (a match being saved, still stored) or to the Sync list.
 class LineupDelegate extends WatchUi.Menu2InputDelegate {
 
@@ -28,9 +29,15 @@ class LineupDelegate extends WatchUi.Menu2InputDelegate {
             if (!_entry.lineup.isComplete()) {
                 return;
             }
-            _loader.cancel();
             _entry.retry();
-            MatchQueue.put(_entry);
+            if (!MatchQueue.put(_entry)) {
+                // The queue is full: keep the match (still stored, or still
+                // queued) and this screen, and say to sync first.
+                WatchUi.pushView(new PlaceholderView(Rez.Strings.SyncQueueFull), new WatchUi.BehaviorDelegate(),
+                    WatchUi.SLIDE_UP);
+                return;
+            }
+            _loader.cancel();
             var controller = _controller;
             if (controller != null) {
                 controller.finish();

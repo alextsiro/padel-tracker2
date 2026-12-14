@@ -2,7 +2,8 @@ import Toybox.Lang;
 
 // The pairing state machine (device code flow, #93): request a code, show
 // it, poll for the token every `interval` seconds until it is approved,
-// expires or the user backs out. Holds no WatchUi, timer or network code so
+// expires (as the server says, or locally once `expires_in` has passed) or
+// the user backs out. Holds no WatchUi, timer or network code so
 // every state can be unit-tested; PairingController does the I/O.
 class PairingFlow {
 
@@ -13,6 +14,9 @@ class PairingFlow {
     // Consecutive failed polls (no connection or a 5xx) before giving up.
     const MAX_POLL_FAILURES = 3;
 
+    // Seconds added to the poll interval on each `slow_down` (RFC 8628 3.5).
+    const SLOW_DOWN_SECONDS = 5;
+
     var state as Number;
     var userCode as String or Null;
     var verificationPath as String;
@@ -20,6 +24,9 @@ class PairingFlow {
     var username as String or Null;
     // Only set in the LINKED state, until the controller has stored it.
     var token as String or Null;
+    // When the code expires (Time.now().value(), in seconds), from
+    // `expires_in`; null when the server sent none.
+    var expiresAt as Number or Null;
 
     private var _deviceCode as String or Null;
     private var _pollFailures as Number;
@@ -31,6 +38,7 @@ class PairingFlow {
         intervalSeconds = DEFAULT_INTERVAL_SECONDS;
         username = null;
         token = null;
+        expiresAt = null;
         _deviceCode = null;
         _pollFailures = 0;
     }
@@ -43,6 +51,7 @@ class PairingFlow {
         intervalSeconds = DEFAULT_INTERVAL_SECONDS;
         username = null;
         token = null;
+        expiresAt = null;
         _deviceCode = null;
         _pollFailures = 0;
         if (serverUrl == null) {
@@ -53,13 +62,20 @@ class PairingFlow {
         return true;
     }
 
-    // Handles the response to POST /api/device/code.
-    function onCodeResponse(result as ApiResult) as Void {
+    // Handles the response to POST /api/device/code, received at `now`
+    // (Time.now().value(), in seconds).
+    function onCodeResponse(result as ApiResult, now as Number) as Void {
         if (state != PairingState.REQUESTING_CODE) {
             return;
         }
         if (result.status == ApiStatus.NO_CONNECTION) {
             state = PairingState.NO_CONNECTION;
+            return;
+        }
+        if (result.code == 429) {
+            // The watch cannot read the Retry-After header (Connect IQ does
+            // not pass response headers on), so it does not retry on its own.
+            state = PairingState.RATE_LIMITED;
             return;
         }
         var deviceCode = result.stringField("device_code");
@@ -78,7 +94,23 @@ class PairingFlow {
         if (interval != null && interval > 0) {
             intervalSeconds = interval;
         }
+        var expiresIn = result.numberField("expires_in");
+        if (expiresIn != null && expiresIn > 0) {
+            expiresAt = now + expiresIn;
+        }
         state = PairingState.WAITING;
+    }
+
+    // Ends polling once `expires_in` has passed at `now` (seconds), without
+    // waiting for the server to answer 410. Returns true when the code has
+    // just expired.
+    function expireIfDue(now as Number) as Boolean {
+        var deadline = expiresAt;
+        if (state == PairingState.WAITING && deadline != null && now >= deadline) {
+            finish(PairingState.EXPIRED);
+            return true;
+        }
+        return false;
     }
 
     // The body for the next POST to PairingPaths.TOKEN, or null when not polling.
@@ -108,6 +140,13 @@ class PairingFlow {
         _pollFailures = 0;
         if (result.code == 428) {
             // authorization_pending: keep polling.
+            return;
+        }
+        if (result.code == 400 && "slow_down".equals(result.stringField("error"))) {
+            // Two polls came too close together (a delayed phone link can
+            // bunch them): keep polling, and wait longer for the rest of
+            // this pairing.
+            intervalSeconds += SLOW_DOWN_SECONDS;
             return;
         }
         if (result.code == 410 || result.code == 404) {
@@ -141,7 +180,8 @@ class PairingFlow {
     // True when the user can start again from this state.
     function canRetry() as Boolean {
         return state == PairingState.EXPIRED || state == PairingState.NO_CONNECTION
-            || state == PairingState.ERROR || state == PairingState.CANCELLED;
+            || state == PairingState.ERROR || state == PairingState.CANCELLED
+            || state == PairingState.RATE_LIMITED;
     }
 
     function pollDelayMs() as Number {

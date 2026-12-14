@@ -6,8 +6,6 @@ This guide is for players and for whoever runs the server: what you need, how to
 
 Developer details (code layout, building, tests, CI) are in [garmin/README.md](../garmin/README.md).
 
-> **What the default branch does today.** This guide describes the app as it is on the default branch. Two pull requests that polish linking are not merged yet: a clearer message when too many codes are requested, a local code expiry, a confirmation before **Unlink**, and handling of the server's `slow_down` answer (#162, #163). Where they will change what you see, the guide says so.
-
 ## Contents
 
 - [What you need](#what-you-need)
@@ -125,9 +123,11 @@ Linking gives the watch its own key to your account, so it can save matches and 
 4. Type the code (capitals, spaces and the dash do not matter) and press **Link watch**. The page says **Your watch is linked**.
 5. Within about five seconds the watch shows **Linked as <your username>**. Press START (or BACK) to return to the menu, where the entry now reads **Unlink**.
 
-The code is valid for 10 minutes. If it runs out, the watch shows **Code expired. Press start to try again.**; START gets a new code. BACK leaves the Link watch screen and cancels the attempt.
+The code is valid for 10 minutes. If it runs out, the watch shows **Code expired. Press start to try again.**; START gets a new code. The watch keeps track of the 10 minutes itself, so it shows this at its next check after the time is up even when it cannot reach the server. BACK leaves the Link watch screen and cancels the attempt.
 
-The watch asks the server every 5 seconds whether the code was approved. If three of those checks in a row fail (no connection, or a server error), it stops and shows **No connection. Press start to try again.** or **Server error. Press start to try again.**
+The watch asks the server every 5 seconds whether the code was approved. If the server says it is asking too often (for example when a slow phone link delivers two checks at once), the watch keeps waiting and asks 5 seconds less often for the rest of that attempt. If three of those checks in a row fail (no connection, or a server error), it stops and shows **No connection. Press start to try again.** or **Server error. Press start to try again.**
+
+If too many codes were requested from your network (more than 10 in 10 minutes), the watch shows **Too many attempts, try again later** instead of a code. It does not try again by itself; wait, then press START.
 
 ## Scoring a match
 
@@ -231,9 +231,9 @@ On watches with glances, the **Padel** glance shows your rank and points from th
 
 ## Unlinking
 
-Select **Unlink** in the main menu. The watch forgets its key, your username, your user id, the cached stats and the player list at once; the entry changes back to **Link watch**. There is no confirmation yet (#163 adds one).
+Select **Unlink** in the main menu. The watch asks **Unlink this watch?**; only a yes unlinks, and no or BACK leaves the watch linked. On yes the watch forgets its key, your username, your user id, the cached stats and the player list; the entry changes back to **Link watch**.
 
-- Matches still waiting under **Sync (n)** stay on the watch. Each belongs to the account that was linked when it was saved. If you link the same account again, they are sent as usual. If another account is linked, they are not sent: they show as **Other account** under **Sync (n)** and can only be discarded. A match saved while the watch was not linked goes to the first account that sends it.
+- Matches still waiting under **Sync (n)** stay on the watch. Each belongs to the account that was linked when it was saved. If you link the same account again, they are sent as usual. If another account is linked, they are not sent: they show as **Other account** under **Sync (n)** and can only be discarded. A match saved while the watch was not linked goes to the first account that sends it. Matches queued by an older version of the app, which did not record the account, follow the same rule: they go to the first account that sends them.
 - **Unlink on the watch does not revoke the key on the server**: a watch cannot do that by itself. The key stops working when it expires after 180 days, or when you revoke it. There is no web page for that yet; with the API and your login (not the watch):
 
   ```sh
@@ -252,7 +252,8 @@ Select **Unlink** in the main menu. The watch forgets its key, your username, yo
 |---|---|---|
 | **Set the server in Garmin Connect** | No Server URL setting. | [Set the server URL](#setting-the-server-url). |
 | **No connection** (anywhere) | The watch could not reach the server: phone not nearby, Bluetooth off, Garmin Connect closed on the phone, no internet on the phone, or the server is not on HTTPS with a valid certificate. | Open Garmin Connect on the phone and check the watch shows as connected. Open `https://<your-server>/api/me` in the phone's browser: it must load without a certificate warning. Then press START to try again. |
-| **Server error** while linking | The server answered with an error. On the default branch this also covers "too many codes" (more than 10 codes from one network in 10 minutes) and polling too fast. #162 adds a clear message for those. | Wait 10 minutes and press START. If it persists, ask whoever runs the server to check its log and the reverse proxy setting in [DEPLOYMENT.md](DEPLOYMENT.md#reverse-proxy). |
+| **Server error** while linking | The server answered with an error. | Press START to try again. If it persists, ask whoever runs the server to check its log and the reverse proxy setting in [DEPLOYMENT.md](DEPLOYMENT.md#reverse-proxy). |
+| **Too many attempts, try again later** while linking | More than 10 codes were requested from one network in 10 minutes. | Wait 10 minutes and press START. |
 | **Code expired. Press start to try again.** | The code was not entered within 10 minutes, or was already used. | Press START for a new code and enter it promptly. |
 | The `/link` page says **Unknown or expired code** or **This code has already been used** | Typo, or the code ran out or was used. | Check the code on the watch (codes never contain 0, O, 1 or I); press START on the watch for a new one if needed. |
 | The `/link` page says **Too many attempts** | More than 10 tries from your account in 10 minutes. | Wait the time it shows. |

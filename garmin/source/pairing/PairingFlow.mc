@@ -6,10 +6,6 @@ import Toybox.Lang;
 // every state can be unit-tested; PairingController does the I/O.
 class PairingFlow {
 
-    // Server paths of the pairing API.
-    const CODE_PATH = "/api/device/code";
-    const TOKEN_PATH = "/api/device/token";
-
     // Used when the server sends no usable `interval` or `verification_path`.
     const DEFAULT_INTERVAL_SECONDS = 5;
     const DEFAULT_VERIFICATION_PATH = "/link";
@@ -40,7 +36,7 @@ class PairingFlow {
     }
 
     // Starts (or restarts) pairing. Returns true when the caller should now
-    // POST to CODE_PATH; false when no server is configured.
+    // POST to PairingPaths.CODE; false when no server is configured.
     function start(serverUrl as String or Null) as Boolean {
         userCode = null;
         verificationPath = DEFAULT_VERIFICATION_PATH;
@@ -85,7 +81,7 @@ class PairingFlow {
         state = PairingState.WAITING;
     }
 
-    // The body for the next POST to TOKEN_PATH, or null when not polling.
+    // The body for the next POST to PairingPaths.TOKEN, or null when not polling.
     function tokenRequestBody() as Dictionary or Null {
         var deviceCode = _deviceCode;
         if (state != PairingState.WAITING || deviceCode == null) {

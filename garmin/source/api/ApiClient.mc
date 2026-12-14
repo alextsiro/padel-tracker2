@@ -48,7 +48,7 @@ class ApiClient {
         _callback = callback;
         Communications.makeWebRequest(
             _baseUrl + path,
-            body,
+            body as Dictionary<Object, Object>,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_POST,
                 :headers => headers(TokenStore.token(), true),

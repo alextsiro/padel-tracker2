@@ -21,12 +21,12 @@ function pairingControllerPollsUntilLinkedAndStoresTheToken(logger as Test.Logge
 
     controller.start();
     Test.assertEqual(controller.flow.state, PairingState.WAITING);
-    Test.assert(PairingFlow.CODE_PATH.equals(client.paths[0]));
+    Test.assert(PairingPaths.CODE.equals(client.paths[0]));
 
     client.respondWith(428, {"error" => "authorization_pending"});
     controller.poll();
     Test.assertEqual(controller.flow.state, PairingState.WAITING);
-    Test.assert(PairingFlow.TOKEN_PATH.equals(client.paths[1]));
+    Test.assert(PairingPaths.TOKEN.equals(client.paths[1]));
     Test.assert("secret".equals((client.lastBody as Dictionary).get("device_code")));
     Test.assert(!TokenStore.isPaired());
 

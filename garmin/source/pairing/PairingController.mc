@@ -29,7 +29,7 @@ class PairingController {
         if (client == null) {
             flow.start(null);
         } else if (flow.start(client.baseUrl())) {
-            client.post(PairingFlow.CODE_PATH, {}, method(:onCodeResponse));
+            client.post(PairingPaths.CODE, {}, method(:onCodeResponse));
         }
         notify();
     }
@@ -45,7 +45,7 @@ class PairingController {
         var body = flow.tokenRequestBody();
         var client = _client;
         if (body != null && client != null) {
-            client.post(PairingFlow.TOKEN_PATH, body, method(:onTokenResponse));
+            client.post(PairingPaths.TOKEN, body, method(:onTokenResponse));
         }
     }
 

@@ -209,6 +209,7 @@ A guest is saved under its name: the server finds the player called "Guest 1" or
 You do not need a connection on court. A saved match waits in a queue on the watch (up to 25 matches) until it can be sent:
 
 - each time the app starts (on the main menu), in the background;
+  this stops as soon as you pick a menu entry, and anything it had not finished is sent the next time;
 - from **Sync (n)** in the main menu, which appears while n matches are waiting. It lists them (`2-1 vs Bea, Cy`, marked **Waiting**, **Other account** or with the server's reason) with **Send now** on top.
 
 Each match carries its own key, so sending it twice (for example after the answer got lost on the way back) records it only once.

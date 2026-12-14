@@ -13,4 +13,10 @@ class PadelTrackerApp extends Application.AppBase {
         var menu = new MainMenu();
         return [menu, new MainMenuDelegate(menu)];
     }
+
+    // Rank and points from the cached summary (#101), on devices with glances.
+    (:glance)
+    function getGlanceView() as [WatchUi.GlanceView] or [WatchUi.GlanceView, WatchUi.GlanceViewDelegate] or Null {
+        return [new StatsGlanceView()];
+    }
 }

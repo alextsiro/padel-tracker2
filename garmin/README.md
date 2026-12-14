@@ -1,6 +1,6 @@
 # Padel Tracker watch app (Garmin Connect IQ)
 
-A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has placeholder entries (New match, Leaderboard, My stats) and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
+A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (a placeholder), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
 
 Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
 
@@ -13,7 +13,8 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
 | `source/api/` | `ApiClient` (the only code that calls the server), `ApiResult`, `ApiStatus` (response code mapping) and `TokenStore` (token and username in `Application.Storage`) |
 | `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), and the thin `LinkWatchView`, `LinkWatchDelegate` and `LinkWatchScreen` |
-| `resources/` | Strings, launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
+| `source/stats/` | `WatchSummary` and `LeaderboardEntry` (parse `GET /api/watch/summary`), `SummaryCache` (last summary in `Application.Storage`), `SummaryFlow` and `StatsState` (screen states), `StatsFormat` (text and scroll helpers), `StatsController` (request and cache), the thin `StatsView`, `LeaderboardView`, `MyStatsView`, `StatsDelegate` and `StatsScreen`, and `StatsGlanceView` |
+| `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
 | `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
 
@@ -63,6 +64,14 @@ The app never hardcodes a server. It reads the `serverUrl` setting (`ServerConfi
 `ApiClient` sends `Authorization: Bearer <token>` once paired and maps every response to success, unauthorized (`401`), no connection (negative Connect IQ codes) or server error. On a `401` it clears the stored token and calls its `onUnauthorized` handler; screens that call the API pass `LinkWatchScreen.onUnauthorized`, which shows the Link watch screen. **Unlink** forgets the token on the watch only: a device token cannot revoke itself (`DELETE /api/devices/[id]` needs a web session), so the device stays listed for the user until they revoke it from a web session or it expires. The token is never logged or shown.
 
 If `serverUrl` is empty, the screen shows "Set the server in Garmin Connect".
+
+## Leaderboard, My stats and the glance
+
+**Leaderboard** and **My stats** call `GET /api/watch/summary` with the device token. Leaderboard lists the top 10 (`#. name · points`); up and down (or swipes) scroll it and the linked player's row is highlighted (matched by username, allowing for names the server shortens, or else by rank and points). My stats shows rank (or "No rank" before the first match), points, matches played, and wins, draws and losses.
+
+Every summary that arrives is kept in `Application.Storage` (key `watchSummary`) with the username it belongs to and the time it arrived. While loading, the screens show the cached summary with "Updating..."; when the request fails they keep showing it with its age ("Offline, 5 min old"), and select tries again. Without a cache they show "No connection" or "Server error". A cache saved for another account is ignored, and Unlink or a `401` deletes it. While the watch is not linked, both screens say so and select opens **Link watch**.
+
+On devices with glances, the glance (`StatsGlanceView`, `(:glance)` code with `scope="glance"` strings) shows rank and points from that cache; a glance cannot make web requests, so the values are those of the last time a stats screen loaded. Devices without glances build the same code and never show it.
 
 ## CI
 

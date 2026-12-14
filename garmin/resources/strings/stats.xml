@@ -1,0 +1,22 @@
+<!-- Strings of the Leaderboard and My stats screens and the glance (#101).
+     scope="glance" strings are also loaded by the glance view. -->
+<strings>
+    <string id="GlanceTitle" scope="glance">Padel</string>
+    <string id="GlanceLink" scope="glance">Link watch in the app</string>
+    <string id="GlanceNoStats" scope="glance">Open the app to load stats</string>
+    <string id="GlanceStats" scope="glance">$1$ · $2$</string>
+    <string id="StatsRank" scope="glance">#$1$</string>
+    <string id="StatsNoRank" scope="glance">No rank</string>
+    <string id="StatsPoints" scope="glance">$1$ pts</string>
+    <string id="StatsPlayed">Played $1$</string>
+    <string id="StatsRecord">W $1$ · D $2$ · L $3$</string>
+    <string id="StatsRow">$1$. $2$ · $3$</string>
+    <string id="StatsEmpty">No matches yet</string>
+    <string id="StatsLoading">Loading...</string>
+    <string id="StatsUpdating">Updating...</string>
+    <string id="StatsUnpaired">Not linked. Press start to link the watch.</string>
+    <string id="StatsAgeNow">Offline, updated just now</string>
+    <string id="StatsAgeMinutes">Offline, $1$ min old</string>
+    <string id="StatsAgeHours">Offline, $1$ h old</string>
+    <string id="StatsAgeDays">Offline, $1$ d old</string>
+</strings>

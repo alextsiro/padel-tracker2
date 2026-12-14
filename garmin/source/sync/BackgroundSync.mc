@@ -1,12 +1,16 @@
 import Toybox.Lang;
 
 // The main menu's background sync: sends the queued matches while the menu
-// shows, and is cancelled when the menu is left (a match screen or any other
-// screen opens over it). Cancelling drops the request's callback and its
-// 401 handler (MatchSync.cancel()), so a late 401 can no longer open Link
-// watch over a match being played; the ApiClient still forgets the account
-// then, as for every 401 whose token is still the stored one. A match whose answer is dropped stays queued and
-// is sent again later with the same key. Holds no WatchUi code.
+// shows, and is cancelled before any screen opens over it. Selecting a menu
+// entry cancels it first (cancelThenOpen(), called by
+// MainMenuDelegate.onSelect()), so this does not depend on MainMenu.onHide()
+// firing on a real watch; onHide() cancels it again as a second line of
+// defence (cancel() is idempotent). Cancelling drops the request's callback
+// and its 401 handler (MatchSync.cancel()), so a late 401 can no longer open
+// Link watch over a match being played; the ApiClient still forgets the
+// account then, as for every 401 whose token is still the stored one. A
+// match whose answer is dropped stays queued and is sent again later with
+// the same key. Holds no WatchUi code.
 class BackgroundSync {
 
     private var _sync as MatchSync or Null;
@@ -40,6 +44,7 @@ class BackgroundSync {
     }
 
     // Stops the run, if any: nothing more is sent and nothing is called back.
+    // Calling it again, or with no run, does nothing.
     function cancel() as Void {
         var sync = _sync;
         _sync = null;
@@ -47,6 +52,14 @@ class BackgroundSync {
         if (sync != null) {
             sync.cancel();
         }
+    }
+
+    // A menu entry was selected: stops the run, then calls `open` with the
+    // entry's `id` (MainMenuDelegate.openEntry), which opens its screen. The
+    // run is stopped before any screen opens, for every entry.
+    function cancelThenOpen(open as Method, id as Object or Null) as Void {
+        cancel();
+        open.invoke(id);
     }
 
     // MatchSync changed: tell the menu, and let go of a finished run.

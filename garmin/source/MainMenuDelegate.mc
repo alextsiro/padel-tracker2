@@ -7,8 +7,9 @@ import Toybox.WatchUi;
 // and then forgets the account (AccountUnlink.forget(), which calls
 // Session.forget());
 // Leaderboard and My stats open their screens, and "Sync (n)" the list of
-// matches waiting to be sent. The back button returns to
-// the menu.
+// matches waiting to be sent. Every selection first stops the menu's
+// background sync (BackgroundSync.cancelThenOpen()). The back button
+// returns to the menu.
 class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     private var _menu as MainMenu;
@@ -18,12 +19,21 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         _menu = menu;
     }
 
+    // Stops the menu's background sync before any screen opens, whether or
+    // not MainMenu.onHide() fires when a screen opens over the native menu
+    // (#172), then opens the entry's screen (openEntry).
     function onSelect(item as WatchUi.MenuItem) as Void {
-        if (item.getId() == :newMatch) {
+        _menu.background.cancelThenOpen(method(:openEntry), item.getId());
+    }
+
+    // Opens the screen of the entry `id`. Only called through
+    // BackgroundSync.cancelThenOpen(), after the background sync stopped.
+    function openEntry(id as Object or Null) as Void {
+        if (id == :newMatch) {
             MatchScreens.openNewMatch();
             return;
         }
-        if (item.getId() == :account) {
+        if (id == :account) {
             if (TokenStore.isPaired()) {
                 UnlinkConfirmationDelegate.open(_menu.method(:refresh));
             } else {
@@ -31,15 +41,15 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             }
             return;
         }
-        if (item.getId() == :sync) {
+        if (id == :sync) {
             WatchUi.pushView(new QueueMenu(), new QueueMenuDelegate(), WatchUi.SLIDE_LEFT);
             return;
         }
-        if (item.getId() == :leaderboard) {
+        if (id == :leaderboard) {
             new StatsScreen(_menu.method(:refresh)).openLeaderboard();
             return;
         }
-        if (item.getId() == :myStats) {
+        if (id == :myStats) {
             new StatsScreen(_menu.method(:refresh)).openMyStats();
             return;
         }

@@ -133,6 +133,8 @@ describe('getDb on an empty database', () => {
     );
     expect(idx.rows.map((r) => String(r.name))).toEqual([
       'idx_device_pairings_expires',
+      'idx_devices_expires',
+      'idx_devices_user',
       'idx_match_players_match',
       'idx_match_players_user',
       'idx_matches_client_id',
@@ -581,6 +583,7 @@ describe('versioned migrations', () => {
     [2, 'username key'],
     [3, 'device pairing'],
     [4, 'match client id'],
+    [5, 'devices'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

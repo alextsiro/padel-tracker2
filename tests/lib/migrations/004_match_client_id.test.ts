@@ -63,7 +63,8 @@ describe('migration 004: match client id', () => {
   it('adds the column and unique index on a version 2 database, keeping matches', async () => {
     const id = await addV2Match(1);
 
-    expect(await runMigrations(db, migrations)).toEqual([3, 4]);
+    // Migration 3 and every later one run.
+    expect(await runMigrations(db, migrations)).toEqual(migrations.slice(2).map((m) => m.version));
 
     const { rows } = await db.execute(`SELECT id, client_id FROM matches`);
     expect(rows.map((r) => [Number(r.id), r.client_id])).toEqual([[id, null]]);

@@ -110,12 +110,19 @@ describe('tokens', () => {
 
   it('gives device tokens a 180-day lifetime and the device claim', async () => {
     const before = Math.floor(Date.now() / 1000);
-    const token = await signDeviceToken(user);
+    const token = await signDeviceToken(user, { jti: 'device-1' });
     const claims = decodeJwt(token);
     expect(claims.device).toBe(true);
+    expect(claims.jti).toBe('device-1');
     expect(claims.exp! - before).toBeGreaterThanOrEqual(180 * 86400 - 5);
     expect(claims.exp! - before).toBeLessThanOrEqual(180 * 86400 + 5);
-    expect(await verifyToken(token)).toMatchObject({ ...user, device: true });
+    expect(await verifyToken(token)).toMatchObject({ ...user, device: true, jti: 'device-1' });
+  });
+
+  it('sets a device token to expire at the given time', async () => {
+    const expiresAt = Date.now() + 3_600_500;
+    const claims = decodeJwt(await signDeviceToken(user, { jti: 'device-2', expiresAt }));
+    expect(claims.exp).toBe(Math.floor(expiresAt / 1000));
   });
 
   it('rejects a tampered or malformed token', async () => {
@@ -133,6 +140,11 @@ describe('getSession', () => {
   it('reads the auth_token cookie', async () => {
     cookieStore.set('auth_token', await signToken(user));
     expect(await getSession()).toMatchObject(user);
+  });
+
+  it('ignores a device token in the cookie', async () => {
+    cookieStore.set('auth_token', await signDeviceToken(user, { jti: 'device-1' }));
+    expect(await getSession()).toBeNull();
   });
 });
 

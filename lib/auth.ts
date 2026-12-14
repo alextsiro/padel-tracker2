@@ -46,10 +46,17 @@ export interface JWTPayload {
   email: string;
   /** True on tokens issued to a paired device (see signDeviceToken). */
   device?: boolean;
+  /**
+   * On device tokens: the id of the token's `devices` row (lib/devices.ts).
+   * Device tokens issued before #109 have none and are refused.
+   */
+  jti?: string;
 }
 
 /** Lifetime of a device token: a watch cannot log in again by itself. */
 export const DEVICE_TOKEN_LIFETIME = '180d';
+/** DEVICE_TOKEN_LIFETIME in milliseconds, for the `devices` row. */
+export const DEVICE_TOKEN_LIFETIME_MS = 180 * 24 * 60 * 60 * 1000;
 
 export async function signToken(payload: JWTPayload): Promise<string> {
   return await new SignJWT({ ...payload })
@@ -60,12 +67,18 @@ export async function signToken(payload: JWTPayload): Promise<string> {
 
 /**
  * A long-lived bearer token for a paired device (#93), carrying
- * `device: true` so it can be told apart from a 7-day web session.
+ * `device: true` so it can be told apart from a 7-day web session. `jti` is
+ * the id of the device's `devices` row, which withAuth checks (#109).
+ * `expiresAt` (milliseconds since the epoch) defaults to
+ * DEVICE_TOKEN_LIFETIME from now.
  */
-export async function signDeviceToken(payload: Omit<JWTPayload, 'device'>): Promise<string> {
-  return await new SignJWT({ ...payload, device: true })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime(DEVICE_TOKEN_LIFETIME)
+export async function signDeviceToken(
+  payload: Omit<JWTPayload, 'device' | 'jti'>,
+  options: { jti: string; expiresAt?: number }
+): Promise<string> {
+  const jwt = new SignJWT({ ...payload, device: true }).setProtectedHeader({ alg: 'HS256' }).setJti(options.jti);
+  return await jwt
+    .setExpirationTime(options.expiresAt === undefined ? DEVICE_TOKEN_LIFETIME : Math.floor(options.expiresAt / 1000))
     .sign(getJwtSecret());
 }
 
@@ -81,9 +94,15 @@ export async function verifyToken(token: string): Promise<JWTPayload | null> {
   }
 }
 
+/**
+ * The web session from the `auth_token` cookie, for pages. Device tokens are
+ * only handed to watches as bearer tokens, so one found in the cookie is
+ * ignored rather than checked against the `devices` table.
+ */
 export async function getSession(): Promise<JWTPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get('auth_token')?.value;
   if (!token) return null;
-  return verifyToken(token);
+  const session = await verifyToken(token);
+  return session?.device ? null : session;
 }

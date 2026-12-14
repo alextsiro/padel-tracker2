@@ -8,6 +8,11 @@ import { POST as login } from '@/app/api/auth/login/route';
 import { POST as logout } from '@/app/api/auth/logout/route';
 import { verifyToken } from '@/lib/auth';
 
+// Register hashes passwords at bcrypt cost 12; at cost 4 the parallel
+// registrations here stay well inside the timeout on a busy machine (#122).
+// Hashes are still real bcrypt, so login and compare() work as usual.
+vi.mock('bcryptjs', () => import('../fast-bcrypt'));
+
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 
 let db: Client;

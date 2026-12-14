@@ -17,6 +17,10 @@ Open http://localhost:3000. With no configuration the app stores its data in `da
 
 Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here. Production deployment on Turso, importing an existing SQLite database, and backup and restore are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+## Garmin watch app
+
+A Garmin Connect IQ watch app in `garmin/` scores matches on the wrist and saves them to your account. How to install it, link it through `/link`, score, sync offline matches and troubleshoot, plus the Connect IQ Store checklist, are in [docs/GARMIN.md](docs/GARMIN.md). Real watches only reach a server on HTTPS, so the app must be deployed first.
+
 Common commands:
 
 | Command | What it does |

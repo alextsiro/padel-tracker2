@@ -74,7 +74,7 @@ class MatchDelegate extends WatchUi.BehaviorDelegate {
     }
 
     private function score(team as Number) as Boolean {
-        var event = _controller.pointFor(team);
+        var event = _controller.pointFor(team, System.getTimer());
         MatchFeedback.vibrate(event);
         WatchUi.requestUpdate();
         return true;

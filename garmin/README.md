@@ -75,7 +75,7 @@ On the score screen the top half is "Us" and the bottom half "Them": points in l
 
 Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). For 1.5 seconds after the match ends (match point or End match) the result screen ignores Save, so a quick second tap after the match point does not save it (`MatchTiming.RESULT_GUARD_MS`).
 
-The match is saved with `MatchStore` after every change. **Leave** in the match menu returns to the main menu and keeps the match. When the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later). **New match** while a match is stored asks the same (**Resume** or **Discard, start new**) instead of overwriting it; back keeps it.
+The match is saved with `MatchStore` after every change. **Leave** in the match menu returns to the main menu and keeps the match. When the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later). **New match** while a match is stored asks the same (**Resume** or **Discard, start new**) instead of overwriting it; back keeps it. After **Discard, start new** the stored match is replaced only when **Start** is pressed on the setup screen, so back there still keeps it.
 
 ## Saving a match
 

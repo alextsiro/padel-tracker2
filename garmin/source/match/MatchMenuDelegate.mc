@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 // Input on the match menu. Undo and End match return to the match screen;
@@ -29,7 +30,7 @@ class MatchMenuDelegate extends WatchUi.Menu2InputDelegate {
         }
         if (id == :undo) {
             _controller.undo();
-        } else if (id == :end && _controller.endMatch()) {
+        } else if (id == :end && _controller.endMatch(System.getTimer())) {
             MatchFeedback.vibrate(MatchEvent.MATCH);
         }
         WatchUi.popView(WatchUi.SLIDE_RIGHT);

@@ -2,9 +2,10 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Input on the prompt that "New match" shows while a match is stored.
-// Resume replaces the prompt with the match screen; Discard throws the
-// stored match away and replaces the prompt with the New match setup. Back
-// (the Menu2 default) closes the prompt and keeps the match.
+// Resume replaces the prompt with the match screen; "Discard, start new"
+// replaces the prompt with the New match setup, and the stored match is
+// replaced only when Start is pressed there (Back on the setup keeps it).
+// Back (the Menu2 default) closes the prompt and keeps the match.
 class NewMatchMenuDelegate extends WatchUi.Menu2InputDelegate {
 
     function initialize() {
@@ -19,8 +20,6 @@ class NewMatchMenuDelegate extends WatchUi.Menu2InputDelegate {
                 MatchScreens.replaceWith(stored);
                 return;
             }
-        } else if (id == :discard) {
-            MatchStore.clear();
         }
         MatchScreens.replaceWithSetup();
     }

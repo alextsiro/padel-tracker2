@@ -1,5 +1,4 @@
 import Toybox.Lang;
-import Toybox.System;
 
 // Handles every action on the match screen: a point for either team, undo,
 // end and discard. Saves the match with MatchStore after every change, so an
@@ -12,8 +11,9 @@ class MatchController {
     // True once the user ended the match early with "End match".
     private var _ended as Boolean;
 
-    // System.getTimer() when the match ended on this screen (match point or
-    // End match), or null when it is not over or was over when resumed.
+    // When the match ended on this screen (match point or End match), in the
+    // milliseconds of the `now` passed in (System.getTimer() on the watch),
+    // or null when it is not over or was over when resumed.
     private var _overAt as Number or Null;
 
     function initialize(padelMatch as PadelMatch, ended as Boolean) {
@@ -22,9 +22,11 @@ class MatchController {
         _overAt = null;
     }
 
-    // Starts a new match with the chosen options and saves it, replacing any
-    // stored match.
+    // Starts a new match with the chosen options and saves it. Only here is a
+    // stored match replaced (the New match prompt asks first and leaves it
+    // in place until Start).
     static function start(setup as MatchSetup) as MatchController {
+        MatchStore.clear();
         var controller = new MatchController(setup.newMatch(), false);
         controller.save();
         return controller;
@@ -42,13 +44,14 @@ class MatchController {
     // True when a match is stored, so starting a new one must ask before
     // it is thrown away.
     static function hasStoredMatch() as Boolean {
-        return MatchStore.load() != null;
+        return MatchStore.hasMatch();
     }
 
     // Records a point for the team (MatchTeam.US or MatchTeam.THEM) and
-    // returns what it changed (a MatchEvent). Nothing changes once the match
-    // is over.
-    function pointFor(team as Number) as Number {
+    // returns what it changed (a MatchEvent). `now` is the time in
+    // milliseconds (System.getTimer() on the watch), kept when the point ends
+    // the match. Nothing changes once the match is over.
+    function pointFor(team as Number, now as Number) as Number {
         if (isOver()) {
             return MatchEvent.NONE;
         }
@@ -59,7 +62,7 @@ class MatchController {
         }
         save();
         if (match.isFinished()) {
-            _overAt = System.getTimer();
+            _overAt = now;
             return MatchEvent.MATCH;
         }
         if (match.sets(0) + match.sets(1) != setsBefore) {
@@ -87,14 +90,14 @@ class MatchController {
         return true;
     }
 
-    // Ends the match early, keeping the score as it is. Returns false when
-    // the match is already over.
-    function endMatch() as Boolean {
+    // Ends the match early at `now` (milliseconds, as for pointFor), keeping
+    // the score as it is. Returns false when the match is already over.
+    function endMatch(now as Number) as Boolean {
         if (isOver()) {
             return false;
         }
         _ended = true;
-        _overAt = System.getTimer();
+        _overAt = now;
         save();
         return true;
     }
@@ -105,7 +108,9 @@ class MatchController {
     }
 
     // Leaves the match screen without changing the match: it stays stored
-    // and is offered again (resume prompt, or New match).
+    // and is offered again (resume prompt, or New match). Every change is
+    // already saved, so this only saves once more for safety; Leave is
+    // otherwise navigation.
     function leave() as Void {
         save();
     }

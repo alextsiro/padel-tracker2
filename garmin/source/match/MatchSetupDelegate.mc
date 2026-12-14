@@ -2,9 +2,9 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Input on the New match screen: selecting an option switches its value,
-// Start begins the match. Back returns to the main menu. The screen opens
-// only when no match is stored (MatchScreens.openNewMatch asks first), so
-// Start never overwrites a stored match without asking.
+// Start begins the match. Back returns to the main menu. While a match is
+// stored the screen opens only after "Discard, start new"
+// (MatchScreens.openNewMatch asks first); Start then replaces that match.
 class MatchSetupDelegate extends WatchUi.Menu2InputDelegate {
 
     private var _menu as MatchSetupMenu;

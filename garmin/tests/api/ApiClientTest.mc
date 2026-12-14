@@ -33,7 +33,7 @@ function apiClientClearsTheTokenOn401(logger as Test.Logger) as Boolean {
     var counter = new CallCounter();
     var client = new DeferredApiClient(counter.method(:onCall));
     client.send(StatsKeys.SUMMARY_PATH);
-    var result = client.handleResponse(401, {"error" => "Unauthorized"});
+    var result = client.handleResponse(401, {"error" => "Unauthorized"}, "test-token");
     Test.assertEqual(result.status, ApiStatus.UNAUTHORIZED);
     Test.assert(!TokenStore.isPaired());
     Test.assertEqual(counter.calls, 1);
@@ -54,9 +54,9 @@ function apiClientKeepsTheTokenOnOtherResponses(logger as Test.Logger) as Boolea
     TokenStore.save("test-token", "ana");
     var counter = new CallCounter();
     var client = new ApiClient("https://padel.example.com", counter.method(:onCall));
-    Test.assertEqual(client.handleResponse(200, {}).status, ApiStatus.SUCCESS);
-    Test.assertEqual(client.handleResponse(500, null).status, ApiStatus.SERVER_ERROR);
-    Test.assertEqual(client.handleResponse(-104, null).status, ApiStatus.NO_CONNECTION);
+    Test.assertEqual(client.handleResponse(200, {}, "test-token").status, ApiStatus.SUCCESS);
+    Test.assertEqual(client.handleResponse(500, null, "test-token").status, ApiStatus.SERVER_ERROR);
+    Test.assertEqual(client.handleResponse(-104, null, "test-token").status, ApiStatus.NO_CONNECTION);
     Test.assert(TokenStore.isPaired());
     Test.assertEqual(counter.calls, 0);
     saved.restore();
@@ -179,6 +179,51 @@ function apiClientComparesTheSentTokenWithTheStoredOne(logger as Test.Logger) as
     TokenStore.clear();
     Test.assert(ApiClient.isCurrentToken("old-token"));
     Test.assert(ApiClient.isCurrentToken(null));
+    saved.restore();
+    return true;
+}
+
+(:test)
+function apiClientChecksA401AgainstTheTokenOfItsOwnRequest(logger as Test.Logger) as Boolean {
+    var saved = new StoredSession();
+    var cache = new StoredSummaryCache();
+    TokenStore.save("old-token", "ana");
+    var handler = new CallCounter();
+    var first = new ResultCounter();
+    var second = new ResultCounter();
+    var client = new DeferredApiClient(handler.method(:onCall));
+    client.get(StatsKeys.SUMMARY_PATH, first.method(:onResult));
+    // Relinked as bob; the same client sends again before ana's answer.
+    TokenStore.save("new-token", "bob");
+    TokenStore.saveUserId(5);
+    var summary = SummaryFixtures.summary();
+    summary.savedAt = 1000;
+    SummaryCache.save(summary, "bob");
+    client.get(StatsKeys.SUMMARY_PATH, second.method(:onResult));
+    Test.assertEqual(client.requests.size(), 2);
+    Test.assert("old-token".equals(client.requests[0].sentToken as String));
+    Test.assert("new-token".equals(client.requests[1].sentToken as String));
+    // The late 401 for the first request is checked against old-token, so
+    // bob's link and cache stay and Link watch is not opened.
+    client.requests[0].onResponse(401, {"error" => "Unauthorized"});
+    Test.assertEqual(handler.calls, 0);
+    Test.assert("new-token".equals(TokenStore.token() as String));
+    Test.assert("bob".equals(TokenStore.username() as String));
+    var id = TokenStore.userId();
+    Test.assert(id != null);
+    Test.assertEqual(id as Number, 5);
+    Test.assert(SummaryCache.load("bob") != null);
+    // The second request replaced the first one's callback.
+    Test.assertEqual(first.calls, 0);
+    Test.assertEqual(second.calls, 0);
+    // A 401 for the second request (sent with new-token) still forgets bob.
+    client.requests[1].onResponse(401, {"error" => "Unauthorized"});
+    Test.assertEqual(second.calls, 1);
+    Test.assertEqual(handler.calls, 1);
+    Test.assert(!TokenStore.isPaired());
+    Test.assert(SummaryCache.load("bob") == null);
+    Test.assertEqual(first.calls, 0);
+    cache.restore();
     saved.restore();
     return true;
 }

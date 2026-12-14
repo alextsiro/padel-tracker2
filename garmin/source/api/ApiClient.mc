@@ -10,10 +10,12 @@ import Toybox.Lang;
 // (screens pass one that returns to the Link watch screen), but only while
 // the stored token is still the one the request was sent with: a 401 for an
 // older token (the watch was linked again meanwhile) leaves the newer link
-// alone (#167).
+// alone (#167). Each request keeps its own token (ApiRequest), so a 401 is
+// checked against the token that request was sent with, even when the
+// same client sent a newer request since (#169).
 //
-// One request at a time per client: a new request replaces the callback of
-// one still in flight. A screen that closes calls cancel(), so a response
+// One callback at a time per client: a new request replaces the callback of
+// one still in flight (its answer still applies the 401 rule). A screen that closes calls cancel(), so a response
 // that arrives later reaches neither its callback nor the 401 handler.
 // Never log the token or the request headers.
 class ApiClient {
@@ -23,15 +25,17 @@ class ApiClient {
     // Hidden (not private) so test clients can hold a callback without
     // sending a request.
     hidden var _callback as Method or Null;
-    // The token the request in flight was sent with (null: sent without).
-    hidden var _sentToken as String or Null;
+    // The id of the request `_callback` belongs to, and of the last request.
+    private var _callbackId as Number;
+    private var _lastId as Number;
 
     // `baseUrl` is the normalized server URL (ServerConfig.serverUrl()).
     function initialize(baseUrl as String, onUnauthorized as Method or Null) {
         _baseUrl = baseUrl;
         _onUnauthorized = onUnauthorized;
         _callback = null;
-        _sentToken = null;
+        _callbackId = 0;
+        _lastId = 0;
     }
 
     function baseUrl() as String {
@@ -41,16 +45,16 @@ class ApiClient {
     // GET `path` (for example "/api/watch/summary"). `callback` takes one
     // ApiResult.
     function get(path as String, callback as Method) as Void {
-        var token = begin(callback);
+        var request = begin(callback);
         Communications.makeWebRequest(
             _baseUrl + path,
             null,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_GET,
-                :headers => headers(token, false),
+                :headers => headers(request.sentToken, false),
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            method(:onResponse)
+            request.method(:onResponse)
         );
     }
 
@@ -62,16 +66,16 @@ class ApiClient {
     // POST like post(), with `key` (when not null) as the Idempotency-Key
     // header, so the server records a retried request only once.
     function postWithKey(path as String, body as Dictionary, key as String or Null, callback as Method) as Void {
-        var requestHeaders = keyedHeaders(begin(callback), key);
+        var request = begin(callback);
         Communications.makeWebRequest(
             _baseUrl + path,
             body as Dictionary<Object, Object>,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_POST,
-                :headers => requestHeaders,
+                :headers => keyedHeaders(request.sentToken, key),
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
-            method(:onResponse)
+            request.method(:onResponse)
         );
     }
 
@@ -85,9 +89,14 @@ class ApiClient {
         _onUnauthorized = null;
     }
 
-    // Called by Communications when the response arrives.
-    function onResponse(responseCode as Number, data as Dictionary or String or Null) as Void {
-        var result = handleResponse(responseCode, data);
+    // The response to `request` arrived (ApiRequest.onResponse()): applies
+    // the 401 rule with that request's token, and calls the callback when
+    // it is still this request's.
+    function complete(request as ApiRequest, responseCode as Number, data as Dictionary or String or Null) as Void {
+        var result = handleResponse(responseCode, data, request.sentToken);
+        if (request.id != _callbackId) {
+            return;
+        }
         var callback = _callback;
         _callback = null;
         if (callback != null) {
@@ -95,12 +104,12 @@ class ApiClient {
         }
     }
 
-    // Maps the response and applies the 401 rule. Kept apart from
-    // onResponse so it can be unit-tested.
-    function handleResponse(responseCode as Number, data as Object or Null) as ApiResult {
+    // Maps the response to a request sent with `sentToken` and applies the
+    // 401 rule. Kept apart from complete() so it can be unit-tested.
+    function handleResponse(responseCode as Number, data as Object or Null, sentToken as String or Null) as ApiResult {
         var result = new ApiResult(responseCode, data);
         if (result.status == ApiStatus.UNAUTHORIZED) {
-            forgetAccount(_sentToken);
+            forgetAccount(sentToken);
         }
         return result;
     }
@@ -131,13 +140,14 @@ class ApiClient {
         return stored == null || (sentToken != null && stored.equals(sentToken));
     }
 
-    // A request is about to be sent: keeps its callback and the token it is
-    // sent with, and returns that token. Hidden so test clients can use it.
-    hidden function begin(callback as Method or Null) as String or Null {
+    // A request is about to be sent: keeps its callback and returns the
+    // request, which holds the token it is sent with. Hidden so test clients
+    // can use it.
+    hidden function begin(callback as Method or Null) as ApiRequest {
+        _lastId += 1;
         _callback = callback;
-        var token = TokenStore.token();
-        _sentToken = token;
-        return token;
+        _callbackId = _lastId;
+        return new ApiRequest(self, _lastId, TokenStore.token());
     }
 
     // Headers of a POST: those of headers(), plus `key` as Idempotency-Key

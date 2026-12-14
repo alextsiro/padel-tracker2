@@ -543,6 +543,10 @@ GUEST1_ROWS="$(json_get "sorted((e['user_id'], e['matches_played']) for e in j['
 EVE_SEARCH="$(curl -s -H "Authorization: Bearer $EVE_TOKEN" --max-time 15 "$BASE/api/users?q=guest")"
 printf '%s' "$EVE_SEARCH" | python3 -c "import sys,json; ids=[u['id'] for u in json.load(sys.stdin)['users']]; sys.exit(0 if $EVE_GUEST1 in ids and $ALEX_GUEST1 not in ids else 1)" \
   || fail "Eve's search should list her Guest 1 only; body: $EVE_SEARCH"
+# Guest addresses are reserved, so nobody can squat Alex's guest email (#179).
+request POST /api/auth/register "{\"username\":\"Squatter\",\"email\":\"guest+$ALEX_ID+guest-2@Players.Local\",\"password\":\"password123\"}"
+expect_status 400
+expect_body 'reserved for guest players'
 ok
 
 STEP='device pairing: code, pending, approve, token once'

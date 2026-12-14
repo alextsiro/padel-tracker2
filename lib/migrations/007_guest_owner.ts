@@ -21,12 +21,33 @@ import { columnExists } from './helpers';
 // with its id, and the AUTOINCREMENT counter is carried over, so ids are
 // never reused. Either the whole rebuild commits or nothing changes.
 //
-// `up` returns early once the column exists. The first statement of the
+// Before the rebuild `up` checks that users has exactly the seven columns it
+// copies and throws, changing nothing, if not, so no column is ever dropped
+// silently. `up` returns early once the column exists. The first statement of the
 // batch fails when another instance finished the rebuild in the meantime,
 // so the batch never rebuilds an already rebuilt table (which would drop
 // guest_owner_id values written since).
 
-const USER_COLUMNS = 'id, username, email, password, is_guest, created_at, username_key';
+const USER_COLUMN_LIST = ['id', 'username', 'email', 'password', 'is_guest', 'created_at', 'username_key'];
+const USER_COLUMNS = USER_COLUMN_LIST.join(', ');
+
+/**
+ * The rebuild copies exactly USER_COLUMN_LIST. A users table with any other
+ * set of columns (for example one imported from an older installation with
+ * an extra column) would lose data or fail part way, so it is refused before
+ * anything changes and has to be looked at by hand.
+ */
+function checkUserColumns(columns: string[]): void {
+  const found = [...columns].sort();
+  const expected = [...USER_COLUMN_LIST].sort();
+  if (found.length !== expected.length || found.some((name, i) => name !== expected[i])) {
+    throw new Error(
+      `Migration 7 (guest owner) stopped without changing anything: users has columns ` +
+        `[${found.join(', ')}], expected exactly [${expected.join(', ')}]. ` +
+        `Rebuilding it would drop data; move or drop the extra columns first.`
+    );
+  }
+}
 
 const CREATE_USERS_NEW = `CREATE TABLE users_new (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,7 +90,10 @@ export const guestOwner: Migration = {
   name: 'guest owner',
 
   async up(client: Client) {
-    if (await columnExists(client, 'users', 'guest_owner_id')) return;
+    const info = await client.execute(`PRAGMA table_info(users)`);
+    const columns = info.rows.map((r) => String(r.name));
+    if (columns.includes('guest_owner_id')) return;
+    checkUserColumns(columns);
     try {
       await client.migrate(STATEMENTS);
     } catch (err) {

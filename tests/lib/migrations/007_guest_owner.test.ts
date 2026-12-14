@@ -165,7 +165,8 @@ describe('migration 007: guest owner', () => {
     const stale = {
       execute: vi.fn(async (stmt: InStatement) => {
         if (typeof stmt === 'string' && stmt.startsWith('PRAGMA table_info') && stale.execute.mock.calls.length === 1) {
-          return { ...(await db.execute(stmt)), rows: [] };
+          const real = await db.execute(stmt);
+          return { ...real, rows: real.rows.filter((r) => r.name !== 'guest_owner_id') };
         }
         return db.execute(stmt);
       }),
@@ -204,5 +205,26 @@ describe('migration 007: guest owner', () => {
     // A normal run afterwards completes.
     await guestOwner.up(db);
     expect(await usersTable(db)).toHaveLength(USERS.length);
+  });
+
+  it('refuses a users table with other columns than it copies, changing nothing', async () => {
+    await db.execute(`ALTER TABLE users ADD COLUMN nickname TEXT`);
+    await db.execute(`UPDATE users SET nickname = 'Al' WHERE id = 1`);
+    const before = await schemaSnapshot(db);
+    await expect(guestOwner.up(db)).rejects.toThrow(
+      /Migration 7 \(guest owner\) stopped without changing anything: users has columns \[.*nickname.*\]/
+    );
+    expect(await schemaSnapshot(db)).toEqual(before);
+    expect((await db.execute(`SELECT nickname FROM users WHERE id = 1`)).rows[0].nickname).toBe('Al');
+    expect(await runMigrations(db, migrations).catch((e: Error) => e.message)).toMatch(/stopped without changing/);
+    expect((await db.execute(`SELECT version FROM schema_migrations WHERE version = 7`)).rows).toEqual([]);
+  });
+
+  it('refuses a users table missing a column it copies', async () => {
+    await db.execute(`DROP TRIGGER users_username_key_required`);
+    await db.execute(`DROP INDEX idx_users_username_key`);
+    await db.execute(`ALTER TABLE users DROP COLUMN username_key`);
+    await expect(guestOwner.up(db)).rejects.toThrow(/expected exactly \[created_at, email, id, is_guest, password, username, username_key\]/);
+    expect((await db.execute(`SELECT COUNT(*) AS n FROM users`)).rows[0].n).toBe(USERS.length);
   });
 });

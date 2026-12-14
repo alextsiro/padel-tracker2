@@ -34,7 +34,20 @@ export function guestEmailFor(username: string, ownerId: number | null = null): 
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'player';
-  return ownerId == null ? `guest+${slug}@players.local` : `guest+${ownerId}+${slug}@players.local`;
+  const local = ownerId == null ? `guest+${slug}` : `guest+${ownerId}+${slug}`;
+  return `${local}@${GUEST_EMAIL_DOMAIN}`;
+}
+
+/** The email domain of every guest player; reserved, so no account can use it. */
+export const GUEST_EMAIL_DOMAIN = 'players.local';
+
+/**
+ * True for an address on the guest domain, ignoring case and surrounding
+ * spaces. Registration refuses these (#179): an account holding a guest's
+ * address would make creating that guest fail.
+ */
+export function isGuestEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith(`@${GUEST_EMAIL_DOMAIN}`);
 }
 
 const PLAYER_COLUMNS = `id, username, COALESCE(is_guest, 0) as is_guest`;

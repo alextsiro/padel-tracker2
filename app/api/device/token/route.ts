@@ -26,6 +26,10 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ token: result.token, username: result.username });
       case 'pending':
         return NextResponse.json({ error: 'authorization_pending' }, { status: 428 });
+      case 'slow_down':
+        // RFC 8628: the device polled faster than `interval`; it should wait
+        // 5 seconds longer from now on.
+        return NextResponse.json({ error: 'slow_down' }, { status: 400 });
       case 'gone':
         return NextResponse.json({ error: 'expired_token' }, { status: 410 });
       case 'not_found':

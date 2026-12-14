@@ -584,6 +584,7 @@ describe('versioned migrations', () => {
     [3, 'device pairing'],
     [4, 'match client id'],
     [5, 'devices'],
+    [6, 'pairing last poll'],
   ];
 
   async function recorded(db: Client): Promise<[number, string][]> {

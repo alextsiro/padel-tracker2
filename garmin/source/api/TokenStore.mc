@@ -3,7 +3,8 @@ import Toybox.Lang;
 
 // Keeps the device token and the linked username in Application.Storage.
 // The token is a secret: never log or display it. Storage keys:
-// "deviceToken" and "username".
+// "deviceToken" and "username". Also read by the glance.
+(:glance)
 class TokenStore {
 
     static function token() as String or Null {

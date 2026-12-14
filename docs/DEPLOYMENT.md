@@ -16,6 +16,7 @@ The app talks to the database through `@libsql/client` (`lib/db.ts`). It reads t
 | `TURSO_AUTH_TOKEN` | A database token created with `turso db tokens create` |
 | `JWT_SECRET` | Required when `NODE_ENV=production` (which `next start` sets): at least 32 characters, or register, login and every signed-in request fail with an error. Generate one with `openssl rand -base64 48`. Changing it signs everyone out |
 | `ALLOWED_ORIGINS` | Optional. Comma-separated origins (with scheme, for example `https://padel.example.com`) allowed to call `/api/*` cross-origin. The app's own origin, including the Flutter client at `/app`, always works |
+| `TRUSTED_PROXY_HOPS` | Optional, default `1`. How many reverse proxies in front of the app append to `X-Forwarded-For`; the pairing-code rate limit keys on the entry this many places from the right. Keep `1` for one proxy or a host that replaces the header (Vercel), set `2` for two (for example Cloudflare in front of nginx). Do not expose a bare `next start` without a proxy. See [Client IP and proxies](agents/INSTRUCTIONS.md#client-ip-and-proxies) |
 
 The schema is created and upgraded by the numbered migrations in `lib/migrations/`. The app applies pending migrations on its first database call, and `npm run db:migrate` runs the same code ahead of time (see [Database migrations](agents/INSTRUCTIONS.md#database-migrations)).
 
@@ -72,6 +73,7 @@ TURSO_AUTH_TOKEN=<your-token>
 JWT_SECRET=<output of: openssl rand -base64 48>
 # Optional:
 ALLOWED_ORIGINS=https://<your-domain>
+TRUSTED_PROXY_HOPS=1
 ```
 
 On a hosting platform, add them as environment variables or secrets. On a server you run yourself, put them in `.env.production.local` next to `package.json` (ignored by git) or export them in the shell or service definition.

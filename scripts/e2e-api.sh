@@ -71,6 +71,9 @@ fi
 [ "${#JWT_SECRET}" -ge 32 ] || fail 'JWT_SECRET must be at least 32 characters'
 export JWT_SECRET
 export ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-$ALLOWED_ORIGIN}"
+# One trusted proxy hop (the default), whatever .env.local says: the
+# X-Forwarded-For step below relies on it.
+export TRUSTED_PROXY_HOPS=1
 
 mkdir -p "$(dirname "$DB")" "$LOG_DIR"
 rm -f "$DB"
@@ -523,6 +526,10 @@ USER_CODE="$(json_get "j['user_code']")"
 request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
 expect_status 428
 expect_body '"authorization_pending"'
+# Polling again before `interval` (5 s, less 1 s of grace) has passed: RFC 8628 slow_down.
+request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
+expect_status 400
+expect_body '"slow_down"'
 NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Content-Type: application/json' \
   -d "{\"user_code\":\"$USER_CODE\"}" "$BASE/api/device/approve")"
 [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for approve without a session, got $NOAUTH"
@@ -530,6 +537,8 @@ request POST /api/device/approve '{"user_code":"ZZZZZY"}'
 expect_status 404
 request POST /api/device/approve "{\"user_code\":\"$USER_CODE\"}"
 expect_status 200
+# Wait out the poll interval, as the watch does, before polling again.
+sleep 4
 request POST /api/device/token "{\"device_code\":\"$DEVICE_CODE\"}"
 expect_status 200
 [ "$(json_get "j['username']")" = 'Alex' ] || fail "device token is not Alex's; body: $BODY"
@@ -614,6 +623,22 @@ request GET /api/devices
 [ "$(json_get "j['devices'][0]['last_seen_at'] is not None")" = 'True' ] || fail "last_seen_at not recorded; body: $BODY"
 request DELETE "/api/devices/$DEVICE_ID"
 expect_status 404
+ok
+
+STEP='pairing code limit keys on the right-most X-Forwarded-For entry, not a forged left-most one'
+# TRUSTED_PROXY_HOPS=1: the entry a proxy would append is the key.
+# Ten codes with ten different forged left-most entries use up 192.0.2.80's limit.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+    -H "X-Forwarded-For: 198.51.100.$i, 192.0.2.80" "$BASE/api/device/code")"
+  [ "$CODE_STATUS" = '200' ] || fail "expected HTTP 200 for pairing code $i, got $CODE_STATUS"
+done
+CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+  -H 'X-Forwarded-For: 203.0.113.11, 192.0.2.80' "$BASE/api/device/code")"
+[ "$CODE_STATUS" = '429' ] || fail "expected HTTP 429 for an 11th code behind a forged entry, got $CODE_STATUS"
+CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+  -H 'X-Forwarded-For: 192.0.2.80, 192.0.2.81' "$BASE/api/device/code")"
+[ "$CODE_STATUS" = '200' ] || fail "expected HTTP 200 for another client, got $CODE_STATUS"
 ok
 
 STEP='CORS preflight allows the configured origin'

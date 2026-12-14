@@ -4,7 +4,7 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { GET, POST } from '@/app/api/users/route';
 import { signToken } from '@/lib/auth';
-import { legacyNameKey } from '@/lib/players';
+import { guestEmailFor, legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 const FILLER_COUNT = 55;
@@ -286,5 +286,23 @@ describe('guests per account (#155)', () => {
     const again = await POST(authedPost({ username: 'GUEST 1' }));
     expect(again.status).toBe(200);
     expect((await again.json()).id).toBe(mine.id);
+  });
+});
+
+// #179: a guest whose address an older account holds gives a clear 400.
+describe('POST /api/users with a guest address that is already taken (#179)', () => {
+  it('returns 400 with a clear error and creates nothing', async () => {
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+      args: ['Old Squatter', 'old squatter', guestEmailFor('Held Guest', 1)],
+    });
+    const before = Number((await db.execute('SELECT COUNT(*) AS n FROM users')).rows[0].n);
+
+    const res = await POST(authedPost({ username: 'Held-Guest' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'The guest name "Held-Guest" is not available; choose another name',
+    });
+    expect(Number((await db.execute('SELECT COUNT(*) AS n FROM users')).rows[0].n)).toBe(before);
   });
 });

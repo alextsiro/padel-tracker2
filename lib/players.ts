@@ -52,6 +52,13 @@ export function isGuestEmail(email: string): boolean {
 
 const PLAYER_COLUMNS = `id, username, COALESCE(is_guest, 0) as is_guest`;
 
+/**
+ * SQL condition, with the guest email as its one argument, for a guest row
+ * with that address. Registered accounts never match, even one that holds a
+ * guest-domain address from before registration refused them (#179).
+ */
+const GUEST_EMAIL_MATCH = `email = ? AND COALESCE(is_guest, 0) = 1`;
+
 function toPlayerRef(row: Row): PlayerRef {
   return {
     id: Number(row.id),
@@ -146,19 +153,31 @@ export type PlayerLookup = { player: PlayerRef } | { guest: NewGuest };
  * The guest called `name` among the guests of `ownerId` (null: the guests
  * without an owner and, as before #155, any other user without one), found
  * by name key first, then by guest email, so "Ann Lee" and "Ann-Lee" are one
- * guest. Unknown names come back as a guest to create.
+ * guest. Only guest rows match by guest email, so a registered account that
+ * holds a guest address is never returned as a guest. Unknown names come
+ * back as a guest to create.
+ *
+ * Throws a user-facing error when the guest to create cannot get its address
+ * because another row already holds it (#179): an account registered with a
+ * guest-domain address before registration refused them. Creating the guest
+ * would otherwise fail on the unique email index with a server error.
  */
 async function lookupGuest(db: Client, name: string, ownerId: number | null): Promise<PlayerLookup> {
   const email = guestEmailFor(name, ownerId);
   const { rows } = await db.execute({
     sql: `SELECT ${PLAYER_COLUMNS}
           FROM users
-          WHERE guest_owner_id IS ? AND (username_key = ? OR email = ?)
+          WHERE guest_owner_id IS ? AND (username_key = ? OR (${GUEST_EMAIL_MATCH}))
           ORDER BY CASE WHEN username_key = ? THEN 0 ELSE 1 END, id
           LIMIT 1`,
     args: [ownerId, legacyNameKey(name), email, legacyNameKey(name)],
   });
   if (rows.length > 0) return { player: toPlayerRef(rows[0]) };
+
+  const taken = await db.execute({ sql: `SELECT 1 FROM users WHERE email = ? LIMIT 1`, args: [email] });
+  if (taken.rows.length > 0) {
+    throw new Error(`The guest name "${name}" is not available; choose another name`);
+  }
   return { guest: { username: name, email, ownerId } };
 }
 
@@ -240,13 +259,13 @@ export async function insertGuestStatement(guest: NewGuest): Promise<InStatement
 /**
  * SQL expression (with its args) for the id of a guest's user row, found the
  * same way as `lookupPlayer()`: among its owner's rows, by name first, then
- * by guest email.
+ * by guest email (guest rows only).
  */
 export function guestIdExpression(guest: NewGuest): { sql: string; args: InValue[] } {
   return {
     sql: `COALESCE(
             (SELECT id FROM users WHERE guest_owner_id IS ? AND username_key = ? ORDER BY id LIMIT 1),
-            (SELECT id FROM users WHERE guest_owner_id IS ? AND email = ?)
+            (SELECT id FROM users WHERE guest_owner_id IS ? AND ${GUEST_EMAIL_MATCH})
           )`,
     args: [guest.ownerId, legacyNameKey(guest.username), guest.ownerId, guest.email],
   };

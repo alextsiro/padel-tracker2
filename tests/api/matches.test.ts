@@ -4,7 +4,7 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { GET, POST } from '@/app/api/matches/route';
 import { signToken } from '@/lib/auth';
-import { legacyNameKey } from '@/lib/players';
+import { guestEmailFor, legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 
@@ -379,5 +379,28 @@ describe('GET /api/matches', () => {
       const res = await GET(get(null, '?page=0'));
       expect(res.status).toBe(401);
     });
+  });
+});
+
+// #179: a guest whose address an older account holds gives a clear 400, not a 500.
+describe('POST /api/matches with a guest address that is already taken (#179)', () => {
+  it('returns 400 with a clear error and writes nothing', async () => {
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+      args: ['Old Squatter', 'old squatter', guestEmailFor('Guest 1', ids.Alex)],
+    });
+    const [users, matches] = [await count('users'), await count('matches')];
+
+    const res = await POST(post(body({ team2_player2: 'Guest 1' })));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'The guest name "Guest 1" is not available; choose another name',
+    });
+    expect(await count('users')).toBe(users);
+    expect(await count('matches')).toBe(matches);
+
+    // Another name still records.
+    const ok = await POST(post(body({ team2_player2: 'Guest 2' })));
+    expect(ok.status).toBe(201);
   });
 });

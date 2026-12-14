@@ -9,7 +9,7 @@ import Toybox.WatchUi;
 // MENU (long-press UP) or a long touch opens the match menu. Swipes are
 // ignored so a swipe cannot score a point.
 //
-// On the result screen: START or a tap saves (a placeholder until #100),
+// On the result screen: START or a tap saves (opens the Players screen),
 // except in the first MatchTiming.RESULT_GUARD_MS after the match ended, so
 // a quick second tap after the match point does not save it. BACK undoes
 // the last point (or "End match") and returns to scoring, MENU or a long
@@ -57,8 +57,7 @@ class MatchDelegate extends WatchUi.BehaviorDelegate {
     function onSelect() as Boolean {
         if (_controller.isOver()) {
             if (_controller.canFinish(System.getTimer())) {
-                _controller.finish();
-                WatchUi.popView(WatchUi.SLIDE_RIGHT);
+                SyncScreens.openLineupForMatch(_controller);
             }
             return true;
         }

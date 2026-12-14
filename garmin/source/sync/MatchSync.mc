@@ -1,0 +1,159 @@
+import Toybox.Lang;
+
+// Sends the queued matches to POST /api/matches one after the other, each
+// with its idempotency key, and updates MatchQueue:
+// - saved (201, or 200 when the server already had the key from an earlier
+//   try whose answer was lost): the match leaves the queue;
+// - refused (a 4xx other than 401, 408 and 429): it is marked refused with
+//   the server's error and kept for correction or discard; the next match
+//   is sent;
+// - no connection, a server error, 401, or no linked account: it stays
+//   queued and the run stops, to be retried on the next app start or from
+//   "Sync (n)".
+// Holds no WatchUi code; a view draws `state` and `outcome()` and is told to
+// redraw through `onChange`.
+class MatchSync {
+
+    // A SyncState value.
+    var state as Number;
+    // Matches saved, and refused, in this run.
+    var saved as Number;
+    var refused as Number;
+    // The server's error for the last refused match.
+    var lastError as String or Null;
+
+    private var _client as ApiClient or Null;
+    private var _onChange as Method or Null;
+    // Keys still to send in this run, and the one in flight.
+    private var _keys as Array<String>;
+    private var _current as String or Null;
+    private var _waiting as Boolean;
+    private var _unlinked as Boolean;
+    private var _cancelled as Boolean;
+
+    // `client` is null when no server is configured. `onChange` is called
+    // with no arguments after every change of state.
+    function initialize(client as ApiClient or Null, onChange as Method or Null) {
+        _client = client;
+        _onChange = onChange;
+        state = SyncState.IDLE;
+        saved = 0;
+        refused = 0;
+        lastError = null;
+        _keys = [] as Array<String>;
+        _current = null;
+        _waiting = false;
+        _unlinked = false;
+        _cancelled = false;
+    }
+
+    // Sends every match that is waiting (refused ones are skipped).
+    function start() as Void {
+        saved = 0;
+        refused = 0;
+        lastError = null;
+        _waiting = false;
+        _unlinked = false;
+        _cancelled = false;
+        _keys = MatchQueue.pendingKeys();
+        state = SyncState.SENDING;
+        notify();
+        sendNext();
+    }
+
+    // What the finished run achieved (a SyncState.OUTCOME_* value).
+    function outcome() as Number {
+        if (refused > 0) {
+            return SyncState.OUTCOME_REFUSED;
+        }
+        if (_unlinked) {
+            return SyncState.OUTCOME_UNLINKED;
+        }
+        if (_waiting) {
+            return SyncState.OUTCOME_WAITING;
+        }
+        return saved > 0 ? SyncState.OUTCOME_SAVED : SyncState.OUTCOME_NOTHING;
+    }
+
+    // Called by the ApiClient with the answer for the match in flight.
+    function onSubmitResponse(result as ApiResult) as Void {
+        var key = _current;
+        _current = null;
+        if (key == null) {
+            return;
+        }
+        if (result.status == ApiStatus.SUCCESS) {
+            MatchQueue.remove(key);
+            saved += 1;
+        } else if (isRefusal(result.code)) {
+            var message = result.stringField("error");
+            MatchQueue.refuse(key, message);
+            refused += 1;
+            lastError = message;
+        } else {
+            if (result.status == ApiStatus.UNAUTHORIZED) {
+                // The ApiClient has cleared the token and replaced the
+                // screen with Link watch: drop the view.
+                _onChange = null;
+                _unlinked = true;
+            }
+            _waiting = true;
+            _keys = [] as Array<String>;
+        }
+        sendNext();
+    }
+
+    // The screen closes: drop the `onChange` callback, which points back at
+    // the view (Monkey C counts references and cannot free cycles), and send
+    // nothing more. An answer still on its way updates the queue.
+    function cancel() as Void {
+        _onChange = null;
+        _cancelled = true;
+        _keys = [] as Array<String>;
+    }
+
+    // True for an answer that sending the same match again cannot fix.
+    static function isRefusal(code as Number) as Boolean {
+        return code >= 400 && code < 500 && code != 401 && code != 408 && code != 429;
+    }
+
+    private function sendNext() as Void {
+        while (!_cancelled && _keys.size() > 0) {
+            var key = _keys[0];
+            _keys = _keys.slice(1, null);
+            var entry = MatchQueue.find(key);
+            if (entry == null || entry.isRefused()) {
+                continue;
+            }
+            var client = _client;
+            var username = TokenStore.username();
+            if (client == null || username == null) {
+                _waiting = true;
+                _unlinked = username == null;
+                _keys = [] as Array<String>;
+                break;
+            }
+            var body = MatchPayload.build(entry, username);
+            if (body == null) {
+                // A player is missing: only a correction can fix it.
+                MatchQueue.refuse(key, null);
+                refused += 1;
+                continue;
+            }
+            _current = key;
+            client.postWithKey(SyncKeys.MATCHES_PATH, body, key, method(:onSubmitResponse));
+            return;
+        }
+        if (_current == null) {
+            state = SyncState.DONE;
+            notify();
+        }
+    }
+
+    private function notify() as Void {
+        var onChange = _onChange;
+        if (onChange != null) {
+            onChange.invoke();
+        }
+    }
+}

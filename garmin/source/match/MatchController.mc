@@ -8,6 +8,9 @@ import Toybox.System;
 class MatchController {
 
     var match as PadelMatch;
+    // The idempotency key sent with the match (see MatchKey), made once when
+    // the match starts and stored with it.
+    var key as String;
 
     // True once the user ended the match early with "End match".
     private var _ended as Boolean;
@@ -16,17 +19,19 @@ class MatchController {
     // End match), or null when it is not over or was over when resumed.
     private var _overAt as Number or Null;
 
-    function initialize(padelMatch as PadelMatch, ended as Boolean) {
+    function initialize(padelMatch as PadelMatch, ended as Boolean, matchKey as String) {
         match = padelMatch;
         _ended = ended;
+        key = matchKey;
         _overAt = null;
     }
 
     // Starts a new match with the chosen options and saves it, replacing any
     // stored match.
     static function start(setup as MatchSetup) as MatchController {
-        var controller = new MatchController(setup.newMatch(), false);
+        var controller = new MatchController(setup.newMatch(), false, MatchKey.generate());
         controller.save();
+        MatchStore.saveKey(controller.key);
         return controller;
     }
 
@@ -36,7 +41,14 @@ class MatchController {
         if (stored == null) {
             return null;
         }
-        return new MatchController(stored, MatchStore.isEnded());
+        var matchKey = MatchStore.key();
+        if (matchKey == null) {
+            // Stored by a version without keys.
+            var fresh = MatchKey.generate();
+            MatchStore.saveKey(fresh);
+            return new MatchController(stored, MatchStore.isEnded(), fresh);
+        }
+        return new MatchController(stored, MatchStore.isEnded(), matchKey);
     }
 
     // True when a match is stored, so starting a new one must ask before
@@ -121,8 +133,13 @@ class MatchController {
         return overAt == null || now - overAt >= MatchTiming.RESULT_GUARD_MS;
     }
 
-    // Placeholder for "Save" on the result screen until the submit flow
-    // (#100) exists: the match is no longer kept on the watch.
+    // The match as a queued match to send, with no players picked yet.
+    function toQueued() as QueuedMatch {
+        return QueuedMatch.fromMatch(key, match);
+    }
+
+    // "Save" on the result screen is done: the match has been put in
+    // MatchQueue, so it is no longer kept as the current match.
     function finish() as Void {
         MatchStore.clear();
     }

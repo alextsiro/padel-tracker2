@@ -2,8 +2,9 @@ import Toybox.Application;
 import Toybox.Lang;
 
 // Keeps the match being played in Application.Storage, so it survives the
-// app closing. Storage keys: "currentMatch" (PadelMatch.toDictionary()) and
-// "currentMatchEnded" (true once the user ended it early).
+// app closing. Storage keys: "currentMatch" (PadelMatch.toDictionary()),
+// "currentMatchEnded" (true once the user ended it early) and
+// "currentMatchKey" (its idempotency key, see MatchKey).
 class MatchStore {
 
     static function save(match as PadelMatch, ended as Boolean) as Void {
@@ -22,8 +23,19 @@ class MatchStore {
         return ended instanceof Boolean && (ended as Boolean);
     }
 
+    // The idempotency key of the stored match, or null when there is none.
+    static function key() as String or Null {
+        var value = Application.Storage.getValue("currentMatchKey");
+        return MatchKey.isValid(value) ? value as String : null;
+    }
+
+    static function saveKey(matchKey as String) as Void {
+        Application.Storage.setValue("currentMatchKey", matchKey);
+    }
+
     static function clear() as Void {
         Application.Storage.deleteValue("currentMatch");
         Application.Storage.deleteValue("currentMatchEnded");
+        Application.Storage.deleteValue("currentMatchKey");
     }
 }

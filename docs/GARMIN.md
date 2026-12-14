@@ -198,6 +198,7 @@ The watch then shows **Saving...** and one of:
 | **Saved on watch. Link the watch to sync.** | The watch is not linked. Link it; the match is sent afterwards. |
 | **Not saved: <reason> Kept under Sync to fix or discard.** | The server refused the match, for example because the same person was picked twice. Fix it under **Sync** (see below). |
 | **Sync queue full. Sync first.** | 25 matches are already waiting. The match stays on the watch; sync first, then save it. |
+| **Matches of another account were not sent. Discard them under Sync.** | Some waiting matches were saved while another account was linked. They are never sent as your account; discard them under **Sync** (see below). |
 
 START or BACK closes the message.
 
@@ -208,14 +209,14 @@ A guest is saved under its name: the server finds the player called "Guest 1" or
 You do not need a connection on court. A saved match waits in a queue on the watch (up to 25 matches) until it can be sent:
 
 - each time the app starts (on the main menu), in the background;
-- from **Sync (n)** in the main menu, which appears while n matches are waiting. It lists them (`2-1 vs Bea, Cy`, marked **Waiting** or with the server's reason) with **Send now** on top.
+- from **Sync (n)** in the main menu, which appears while n matches are waiting. It lists them (`2-1 vs Bea, Cy`, marked **Waiting**, **Other account** or with the server's reason) with **Send now** on top.
 
 Each match carries its own key, so sending it twice (for example after the answer got lost on the way back) records it only once.
 
 Select a queued match to see its menu:
 
 - **Change players**: only for a match the server refused. It opens the Players screen again; **Save match** sends it again.
-- **Discard**: removes it from the watch for good.
+- **Discard**: removes it from the watch for good. This is the only choice for a match marked **Other account**.
 
 A match that is still **Waiting** cannot have its players changed, because it may already be recorded with its answer lost. Discard it and enter it on the website if it is wrong.
 
@@ -230,9 +231,9 @@ On watches with glances, the **Padel** glance shows your rank and points from th
 
 ## Unlinking
 
-Select **Unlink** in the main menu. The watch forgets its key, your username, the cached stats and the player list at once; the entry changes back to **Link watch**. There is no confirmation yet (#163 adds one).
+Select **Unlink** in the main menu. The watch forgets its key, your username, your user id, the cached stats and the player list at once; the entry changes back to **Link watch**. There is no confirmation yet (#163 adds one).
 
-- Matches still waiting under **Sync (n)** stay on the watch. They are sent with whichever account is linked next, so discard them first if someone else will link the watch.
+- Matches still waiting under **Sync (n)** stay on the watch. Each belongs to the account that was linked when it was saved. If you link the same account again, they are sent as usual. If another account is linked, they are not sent: they show as **Other account** under **Sync (n)** and can only be discarded. A match saved while the watch was not linked goes to the first account that sends it.
 - **Unlink on the watch does not revoke the key on the server**: a watch cannot do that by itself. The key stops working when it expires after 180 days, or when you revoke it. There is no web page for that yet; with the API and your login (not the watch):
 
   ```sh
@@ -329,7 +330,7 @@ Publishing needs the owner's Garmin developer account, so these steps are for th
 8. **Screenshots per screen size.** All supported watches are round; take screenshots in the simulator (**File > Save Screenshot** or the camera button) for each resolution: 240 x 240 (`fenix7s`), 260 x 260 (`fenix7`), 280 x 280 (`fenix7x`), 390 x 390 (`vivoactive5`), 416 x 416 (`venu2`) and 454 x 454 (`fr965`). Suggested screens: the score screen during a game, the result screen, Players, Leaderboard and My stats. Use made-up player names, not real people's. Check the store's current size and count limits on the upload page.
 9. **Privacy note** for the listing (adapt the server wording to how it is run):
 
-   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your username, the user ids or names of the other three players and the sets each team won. It downloads your leaderboard position, your stats and a list of up to 20 player names. The watch stores the account key, your username, unsent matches, that player list and the last stats it loaded, and deletes the key, username, player list and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
+   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your user id, the user ids or names of the other three players and the sets each team won. It downloads your user id, your leaderboard position, your stats and a list of up to 20 player names. The watch stores the account key, your username and user id, unsent matches (each with the account it was saved under), that player list and the last stats it loaded, and deletes the key, username, user id, player list and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
 
    Garmin's [publishing guide](https://developer.garmin.com/connect-iq/core-topics/publishing-to-the-store/) also asks developers to check their GDPR obligations: the server operator holds the personal data (accounts and matches) and answers requests to see or delete it.
 10. **Upload.** On the developer site, **Submit an App**, upload `PadelTracker.iq`, fill in the listing, screenshots and privacy note, and submit. Garmin reviews it, usually within 72 hours; while it waits you can install it yourself from the store to test.

@@ -102,3 +102,28 @@ function watchSummaryDoesNotGuessBetweenTiedRows(logger as Test.Logger) as Boole
     Test.assertEqual(summary.myIndex("y"), 1);
     return true;
 }
+
+(:test)
+function watchSummaryDoesNotGuessATieAtTheEdgeOfTheList(logger as Test.Logger) as Boolean {
+    // The player shares rank 10 with "j" but is the 11th row, not listed:
+    // the one row with that rank and points may be someone else.
+    var summary = SummaryFixtures.fullTop(10, 10, 5);
+    Test.assertEqual(summary.top.size(), 10);
+    Test.assertEqual(summary.myIndex("someone else"), -1);
+    Test.assertEqual(summary.myIndex(null), -1);
+    // The name still finds the row.
+    Test.assertEqual(summary.myIndex("j"), 9);
+    return true;
+}
+
+(:test)
+function watchSummaryFallsBackInsideAFullList(logger as Test.Logger) as Boolean {
+    // Rank 9 is followed by rank 10, so the one rank-9 row is the player.
+    var summary = SummaryFixtures.fullTop(10, 9, 22);
+    Test.assertEqual(summary.myIndex("someone else"), 8);
+    // A last row with a lower place than the player's rank (ties above it).
+    summary = SummaryFixtures.fullTop(11, 9, 22);
+    Test.assert(summary.rankFullyListed(9));
+    Test.assert(!summary.rankFullyListed(11));
+    return true;
+}

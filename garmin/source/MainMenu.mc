@@ -1,8 +1,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The first screen: one entry per feature. New match, Leaderboard and My
-// stats are placeholders until their screens are built. The last entry is
+// The first screen: one entry per feature. New match is a placeholder
+// until its screen is built. The last entry is
 // "Link watch" while the watch is not paired and "Unlink" once it is.
 class MainMenu extends WatchUi.Menu2 {
 

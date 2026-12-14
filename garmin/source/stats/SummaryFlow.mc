@@ -73,6 +73,13 @@ class SummaryFlow {
         }
     }
 
+    // True when the screen draws `summary`; otherwise it shows the message
+    // of `state`. Without a server the screen asks for one even when a
+    // cached summary exists.
+    function showsSummary() as Boolean {
+        return summary != null && state != StatsState.UNPAIRED && state != StatsState.NO_SERVER;
+    }
+
     // True when select should load again.
     function canRetry() as Boolean {
         return state == StatsState.OFFLINE || state == StatsState.NO_CONNECTION || state == StatsState.ERROR;

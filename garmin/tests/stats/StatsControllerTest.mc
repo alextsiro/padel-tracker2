@@ -102,3 +102,51 @@ function statsControllerStopsRedrawingAfterCancel(logger as Test.Logger) as Bool
     session.restore();
     return true;
 }
+
+(:test)
+function statsControllerIgnoresALate401AfterClosing(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var cache = new StoredSummaryCache();
+    TokenStore.save("test-token", "ana");
+    var summary = SummaryFixtures.summary();
+    summary.savedAt = 1000;
+    SummaryCache.save(summary, "ana");
+    var linkWatch = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    var redraws = new CallCounter();
+    var controller = new StatsController(client, redraws.method(:onCall));
+    controller.start();
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assertEqual(controller.flow.state, StatsState.LOADING);
+    Test.assertEqual(redraws.calls, 1);
+    // The screen closes, then the 401 arrives.
+    controller.cancel();
+    client.onResponse(401, {"error" => "Unauthorized"});
+    Test.assertEqual(linkWatch.calls, 0);
+    Test.assertEqual(redraws.calls, 1);
+    Test.assertEqual(controller.flow.state, StatsState.IDLE);
+    Test.assert(!TokenStore.isPaired());
+    Test.assert(Application.Storage.getValue(StatsKeys.CACHE_KEY) == null);
+    cache.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function statsControllerAsksForTheServerEvenWithACache(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var cache = new StoredSummaryCache();
+    TokenStore.save("test-token", "ana");
+    var summary = SummaryFixtures.summary();
+    summary.savedAt = 1000;
+    SummaryCache.save(summary, "ana");
+    var controller = new StatsController(null, null);
+    controller.start();
+    Test.assertEqual(controller.flow.state, StatsState.NO_SERVER);
+    Test.assert(!controller.flow.showsSummary());
+    // Closing without a client does not fail.
+    controller.cancel();
+    cache.restore();
+    session.restore();
+    return true;
+}

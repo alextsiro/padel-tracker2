@@ -37,9 +37,8 @@ class StatsController {
             SummaryCache.save(fresh, username);
         }
         if (flow.state == StatsState.UNPAIRED) {
-            // The ApiClient has cleared the token and replaced this screen
-            // with Link watch: forget the stats and the view.
-            SummaryCache.clear();
+            // The ApiClient has cleared the token and the cached summary and
+            // replaced this screen with Link watch: forget the view.
             _onChange = null;
             return;
         }
@@ -47,9 +46,15 @@ class StatsController {
     }
 
     // The screen closes: drop the `onChange` callback, which points back at
-    // the view (Monkey C counts references and cannot free cycles).
+    // the view (Monkey C counts references and cannot free cycles), and
+    // cancel the request, so a late 401 does not open Link watch over
+    // whatever screen is showing then.
     function cancel() as Void {
         _onChange = null;
+        var client = _client;
+        if (client != null) {
+            client.cancel();
+        }
         flow.cancel();
     }
 

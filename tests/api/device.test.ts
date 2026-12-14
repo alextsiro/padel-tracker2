@@ -8,7 +8,12 @@ import { POST as collect } from '@/app/api/device/token/route';
 import { GET as me } from '@/app/api/me/route';
 import { GET as listMatches, POST as recordMatch } from '@/app/api/matches/route';
 import { signToken } from '@/lib/auth';
-import { CODE_RATE_LIMIT, APPROVE_RATE_LIMIT, PAIRING_MIN_POLL_GAP_MS } from '@/lib/device-pairing';
+import {
+  CODE_RATE_LIMIT,
+  APPROVE_RATE_LIMIT,
+  PAIRING_MIN_POLL_GAP_MS,
+  SITE_CODE_RATE_LIMIT,
+} from '@/lib/device-pairing';
 import { legacyNameKey } from '@/lib/players';
 
 const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
@@ -202,12 +207,30 @@ describe('device pairing API', () => {
     expect(rows.map((r) => [r.key, Number(r.count)])).toEqual([['device-code:ip:192.0.2.60', CODE_RATE_LIMIT + 1]]);
   });
 
-  it('does not lock everyone out when no client IP is known', async () => {
+  it('keys the code limit on the IPv6 /64, not the full address (#144)', async () => {
+    for (let i = 0; i < CODE_RATE_LIMIT; i++) {
+      const headers = { 'x-forwarded-for': `2001:db8:5:7::${(i + 1).toString(16)}` };
+      expect((await createCode(post('/api/device/code', '', headers))).status).toBe(200);
+    }
+    const sameNet = await createCode(post('/api/device/code', '', { 'x-forwarded-for': '[2001:db8:5:7:abcd::9]:443' }));
+    expect(sameNet.status).toBe(429);
+    const otherNet = await createCode(post('/api/device/code', '', { 'x-forwarded-for': '2001:db8:5:8::1' }));
+    expect(otherNet.status).toBe(200);
+  });
+
+  it('does not lock everyone out when no client IP is known, but caps codes site-wide (#144)', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (let i = 0; i < CODE_RATE_LIMIT + 2; i++) {
       expect((await createCode(post('/api/device/code', ''))).status).toBe(200);
     }
     vi.stubEnv('TRUSTED_PROXY_HOPS', '0');
+    for (let i = CODE_RATE_LIMIT + 2; i < SITE_CODE_RATE_LIMIT; i++) {
+      expect((await createCode(post('/api/device/code', '', { 'x-forwarded-for': '192.0.2.70' }))).status).toBe(200);
+    }
+    const capped = await createCode(post('/api/device/code', ''));
+    expect(capped.status).toBe(429);
+    expect(Number(capped.headers.get('retry-after'))).toBeGreaterThan(0);
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
     expect((await createCode(post('/api/device/code', '', { 'x-forwarded-for': '192.0.2.70' }))).status).toBe(200);
   });
 

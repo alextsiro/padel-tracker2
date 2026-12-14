@@ -3,7 +3,7 @@ import { getDb } from '@/lib/db';
 import { clientIp } from '@/lib/client-ip';
 import { createPairing } from '@/lib/device-pairing';
 
-/** Start pairing a watch: no auth, rate-limited per IP. */
+/** Start pairing a watch: no auth, rate-limited per IPv4 address or IPv6 /64 (site-wide without an IP). */
 export async function POST(req: NextRequest) {
   try {
     const db = await getDb();

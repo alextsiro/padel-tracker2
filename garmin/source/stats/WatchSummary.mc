@@ -102,9 +102,13 @@ class WatchSummary {
     }
 
     // The row of `top` that is the linked player, or -1. Matches the stored
-    // username against the (possibly shortened) name; when the name does not
-    // match (for example after a rename) falls back to the one row with the
-    // player's rank and points.
+    // username against the (possibly shortened) name. When no name matches
+    // (for example after a rename) falls back to the row with the player's
+    // rank and points, but only when that row must be the player: it is the
+    // only such row, and all players with that rank are listed. Ranks are
+    // shared by tied players ("1224"), so when the player's rank is the last
+    // rank of a full list, more players with it may follow off the list and
+    // nothing is highlighted.
     function myIndex(username as String or Null) as Number {
         var byRank = -1;
         var rankMatches = 0;
@@ -119,7 +123,21 @@ class WatchSummary {
                 rankMatches += 1;
             }
         }
-        return rankMatches == 1 ? byRank : -1;
+        if (rankMatches != 1 || !rankFullyListed(myRank as Number)) {
+            return -1;
+        }
+        return byRank;
+    }
+
+    // True when every player with `playerRank` is in `top`: the list holds
+    // the whole leaderboard, or a row after the last one with that rank has
+    // a lower place.
+    function rankFullyListed(playerRank as Number) as Boolean {
+        var count = top.size();
+        if (count < StatsKeys.MAX_TOP) {
+            return true;
+        }
+        return top[count - 1].rank > playerRank;
     }
 
     private static function numberAt(dict as Dictionary, key as String) as Number or Null {

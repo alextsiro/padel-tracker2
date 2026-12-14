@@ -531,3 +531,60 @@ describe('guests scoped to their creator (#155)', () => {
     await expect(findOrCreatePlayer(db, 'Blocked Name', alexId)).rejects.toThrow();
   });
 });
+
+// #179: an account registered with a guest-domain address before registration
+// refused them can hold the address a guest would get. Creating that guest
+// must fail with a clear error, never on the unique email index, and the
+// lookup by guest email must never return that account as a guest.
+describe('guest address already held by another row (#179)', () => {
+  async function addAccount(username: string, email: string): Promise<number> {
+    const res = await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+      args: [username, legacyNameKey(username), email],
+    });
+    return Number(res.lastInsertRowid);
+  }
+
+  async function userCount(): Promise<number> {
+    const { rows } = await db.execute('SELECT COUNT(*) AS n FROM users');
+    return Number(rows[0].n);
+  }
+
+  it('refuses to create an owned guest whose address an account holds, with a clear error', async () => {
+    const squatter = await addAccount('Squatter One', guestEmailFor('Taken Name', alexId));
+    const before = await userCount();
+    const error = 'The guest name "Taken Name" is not available; choose another name';
+
+    await expect(lookupPlayer(db, 'Taken Name', alexId)).rejects.toThrow(error);
+    await expect(lookupPlayer(db, { username: 'taken-name' }, alexId)).rejects.toThrow(
+      'The guest name "taken-name" is not available'
+    );
+    await expect(findOrCreatePlayer(db, 'Taken Name', alexId)).rejects.toThrow(error);
+    expect(await userCount()).toBe(before);
+
+    // The id expression never resolves the guest to the account either.
+    const expr = guestIdExpression({ username: 'Taken-Name', email: guestEmailFor('Taken Name', alexId), ownerId: alexId });
+    const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+    expect(rows[0].id).toBeNull();
+    // The account itself is still found by its own name.
+    expect(await findOrCreatePlayer(db, 'Squatter One', alexId)).toMatchObject({ id: squatter, created: false });
+  });
+
+  it('only blocks the owner whose address is held', async () => {
+    const other = await addAccount('Other Owner', 'other-owner@test.com');
+    expect(await findOrCreatePlayer(db, 'Taken Name', other)).toMatchObject({ is_guest: 1, created: true });
+  });
+
+  it('never returns an unowned account holding a legacy guest address as a guest', async () => {
+    const account = await addAccount('Real Person', guestEmailFor('Legacy Squat'));
+    await expect(lookupLegacyName(db, 'Legacy Squat')).rejects.toThrow(
+      'The guest name "Legacy Squat" is not available'
+    );
+    // By its own name the legacy lookup still finds it, as before #155.
+    expect(await lookupLegacyName(db, 'real person')).toMatchObject({ player: { id: account } });
+
+    const expr = guestIdExpression({ username: 'Legacy-Squat', email: guestEmailFor('Legacy Squat'), ownerId: null });
+    const { rows } = await db.execute({ sql: `SELECT ${expr.sql} AS id`, args: expr.args });
+    expect(rows[0].id).toBeNull();
+  });
+});

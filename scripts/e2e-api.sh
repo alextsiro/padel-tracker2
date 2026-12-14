@@ -641,6 +641,21 @@ CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
 [ "$CODE_STATUS" = '200' ] || fail "expected HTTP 200 for another client, got $CODE_STATUS"
 ok
 
+STEP='pairing code limit keys an IPv6 client on its /64'
+# Ten codes from ten addresses in 2001:db8:e2e:1::/64 use up that prefix.
+for i in 1 2 3 4 5 6 7 8 9 a; do
+  CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+    -H "X-Forwarded-For: 2001:db8:e2e:1::$i" "$BASE/api/device/code")"
+  [ "$CODE_STATUS" = '200' ] || fail "expected HTTP 200 for IPv6 pairing code $i, got $CODE_STATUS"
+done
+CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+  -H 'X-Forwarded-For: 2001:DB8:E2E:1:ffff::1' "$BASE/api/device/code")"
+[ "$CODE_STATUS" = '429' ] || fail "expected HTTP 429 for another address in the same /64, got $CODE_STATUS"
+CODE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST \
+  -H 'X-Forwarded-For: 2001:db8:e2e:2::1' "$BASE/api/device/code")"
+[ "$CODE_STATUS" = '200' ] || fail "expected HTTP 200 for another /64, got $CODE_STATUS"
+ok
+
 STEP='CORS preflight allows the configured origin'
 HDRS="$(curl -s -o /dev/null -D - -X OPTIONS -H "Origin: $ALLOWED_ORIGIN" \
   -H 'Access-Control-Request-Method: POST' "$BASE/api/matches" | tr -d '\r')"

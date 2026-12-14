@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { clientIp, normalizeIp, trustedProxyHops } from '@/lib/client-ip';
+import { clientIp, normalizeIp, rateLimitKey, trustedProxyHops } from '@/lib/client-ip';
 
 const req = (headers: Record<string, string>) => new NextRequest('http://test/api/device/code', { headers });
 
@@ -48,8 +48,33 @@ describe('normalizeIp', () => {
     expect(normalizeIp('::ffff:198.51.100.2')).toBe('198.51.100.2');
   });
 
+  it('writes every spelling of an IPv6 address the same way (RFC 5952)', () => {
+    for (const spelling of ['2001:db8::1', '2001:DB8:0:0:0:0:0:1', '2001:0db8::0001', '2001:db8:0::0:1']) {
+      expect(normalizeIp(spelling)).toBe('2001:db8::1');
+    }
+    expect(normalizeIp('::')).toBe('::');
+    expect(normalizeIp('0:0:0:0:0:0:0:1')).toBe('::1');
+    expect(normalizeIp('2001:db8:0:0:1:0:0:1')).toBe('2001:db8::1:0:0:1');
+    expect(normalizeIp('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2:3:4:5:6');
+    expect(normalizeIp('2001:db8:0:1:2:3:4:0')).toBe('2001:db8:0:1:2:3:4:0');
+    expect(normalizeIp('1::')).toBe('1::');
+    expect(normalizeIp('64:ff9b::192.0.2.33')).toBe('64:ff9b::c000:221');
+  });
+
+  it('drops IPv6 zone ids', () => {
+    expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1');
+    expect(normalizeIp('[fe80::1%25en0]:8080')).toBe('fe80::1');
+  });
+
+  it('unwraps IPv4-mapped IPv6 in every spelling', () => {
+    expect(normalizeIp('::FFFF:198.51.100.2')).toBe('198.51.100.2');
+    expect(normalizeIp('::ffff:c633:6402')).toBe('198.51.100.2');
+    expect(normalizeIp('0:0:0:0:0:ffff:198.51.100.2')).toBe('198.51.100.2');
+    expect(normalizeIp('[::ffff:198.51.100.2]:443')).toBe('198.51.100.2');
+  });
+
   it('refuses anything that is not an IP address', () => {
-    for (const entry of ['unknown', '', 'example.com', '999.1.1.1', '[nope]:80']) {
+    for (const entry of ['unknown', '', 'example.com', '999.1.1.1', '[nope]:80', '%eth0', '1.2.3.4%eth0']) {
       expect(normalizeIp(entry)).toBeNull();
     }
   });
@@ -93,5 +118,42 @@ describe('clientIp', () => {
   it('returns null when the chosen entry is not an IP address', () => {
     expect(clientIp(req({ 'x-forwarded-for': '203.0.113.7, unknown' }), 1)).toBeNull();
     expect(clientIp(req({ 'x-real-ip': 'garbage' }), 1)).toBeNull();
+  });
+});
+
+describe('rateLimitKey', () => {
+  it('gives two IPv6 addresses in the same /64 the same key', () => {
+    const a = rateLimitKey('2001:db8:aa:1::1');
+    expect(a).toBe('2001:db8:aa:1::/64');
+    expect(rateLimitKey('2001:db8:aa:1:ffff:ffff:ffff:ffff')).toBe(a);
+    expect(rateLimitKey('2001:0DB8:00aa:0001:1234:5678:9abc:def0')).toBe(a);
+    expect(rateLimitKey('[2001:db8:aa:1::42]:443')).toBe(a);
+  });
+
+  it('gives IPv6 addresses in different /64s different keys', () => {
+    const a = rateLimitKey('2001:db8:aa:1::1');
+    expect(rateLimitKey('2001:db8:aa:2::1')).not.toBe(a);
+    expect(rateLimitKey('2001:db8:ab:1::1')).not.toBe(a);
+    expect(rateLimitKey('2001:db9:aa:1::1')).not.toBe(a);
+  });
+
+  it('handles compressed forms and zone ids', () => {
+    expect(rateLimitKey('::')).toBe('::/64');
+    expect(rateLimitKey('::1')).toBe('::/64');
+    expect(rateLimitKey('2001:db8::1')).toBe('2001:db8::/64');
+    expect(rateLimitKey('2001:db8::1:0:0:1')).toBe('2001:db8::/64');
+    expect(rateLimitKey('fe80::1%eth0')).toBe(rateLimitKey('fe80::2%eth1'));
+    expect(rateLimitKey('fe80::1%eth0')).toBe('fe80::/64');
+  });
+
+  it('keeps IPv4 and IPv4-mapped addresses whole', () => {
+    expect(rateLimitKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(rateLimitKey('203.0.113.8')).toBe('203.0.113.8');
+    expect(rateLimitKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(rateLimitKey('::ffff:cb00:7108')).toBe('203.0.113.8');
+  });
+
+  it('returns a string that is not an IP address unchanged', () => {
+    expect(rateLimitKey('unknown')).toBe('unknown');
   });
 });

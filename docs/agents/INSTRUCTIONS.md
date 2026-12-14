@@ -30,13 +30,29 @@ Production runs on Turso. Creating the database, setting these variables, import
 
 ### Client IP and proxies
 
-`POST /api/device/code` is limited to 10 codes per client IP in 10 minutes. `clientIp()` in `lib/client-ip.ts` finds that IP:
+`POST /api/device/code` is limited to 10 codes per client in 10 minutes. `clientIp()` in `lib/client-ip.ts` finds the client's IP, and `rateLimitKey()` turns it into the key:
 
-- Every proxy appends the address it received the request from to `X-Forwarded-For`, so only the right-most entries come from proxies you run or trust; anything further left was sent by the client and can be forged. The app takes the entry `TRUSTED_PROXY_HOPS` places from the right (the left-most one when the header has fewer entries). Without `X-Forwarded-For` it uses `X-Real-IP`. Ports and IPv4-mapped IPv6 prefixes are dropped; an entry that is not an IP address counts as no IP.
+- **The proxy must append the client address to `X-Forwarded-For`.** The app trusts only the right-most `TRUSTED_PROXY_HOPS` entries, so the proxy next to the app has to add the address it received the request from to whatever header the client sent, not pass the client's header through unchanged or put the address only in `X-Real-IP`. With a proxy that does not append, the key is either chosen by the client (it sends its own `X-Forwarded-For`) or the proxy's own address (one bucket shared by everyone). For nginx:
+
+  ```nginx
+  location / {
+      proxy_pass http://127.0.0.1:3000;
+      # Appends $remote_addr to the X-Forwarded-For the client sent.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-Proto $scheme;
+  }
+  ```
+
+  `proxy_set_header X-Forwarded-For $remote_addr;` (replacing the header with the peer address) also works with `TRUSTED_PROXY_HOPS=1`. Caddy's `reverse_proxy` appends by default.
+
+- Every proxy appends the address it received the request from to `X-Forwarded-For`, so only the right-most entries come from proxies you run or trust; anything further left was sent by the client and can be forged. The app takes the entry `TRUSTED_PROXY_HOPS` places from the right (the left-most one when the header has fewer entries). Without `X-Forwarded-For` it uses `X-Real-IP`. Ports, IPv6 zone ids (`%eth0`) and IPv4-mapped IPv6 prefixes (`::ffff:198.51.100.2`, also in hex) are dropped, and IPv6 is written in one canonical form, so every spelling of an address is the same IP; an entry that is not an IP address counts as no IP.
 - **Why the default is `1`:** the hosting platform is not chosen yet (#18), and one hop is right for the common setups: a single reverse proxy that appends the peer address (nginx with `$proxy_add_x_forwarded_for`, Caddy, Fly.io, Render, Railway) and platforms that replace the header with the client address alone (Vercel). It is never worse than the old behaviour, which trusted the left-most, client-written entry. Set `2` when two appending proxies sit in front (for example Cloudflare in front of nginx), and check the host's documentation once #18 picks one.
 - `0` trusts no proxy header, so no client IP is known (see below). Use it only when the app is reached without a proxy and you accept no per-IP limit.
 - A bare `next start` reachable directly from the internet is not a supported setup for this limit: Next.js sets `X-Forwarded-For` to the socket address only when the request has none, so a client can send its own header and pick its key. Put a reverse proxy in front.
-- **No client IP** (no usable header, or `TRUSTED_PROXY_HOPS=0`): the per-IP limit is skipped, and the server logs one warning per process. Before #110 every such caller shared one `unknown` bucket, so ten requests from anyone locked out pairing for everyone for 10 minutes. Pairings still expire after 10 minutes and are deleted a day later.
+- **One IPv6 /64 is one client** (#144). An IPv4 address (and an IPv4-mapped IPv6 one) is keyed as a whole. An IPv6 address is keyed on its first 64 bits, for example `2001:db8:0:1::/64` for `2001:db8::1:abcd:1234:5678:9`: ISPs and hosts give one customer at least a /64 and the customer can use any address in it, so a per-address limit would let one client request codes without limit. Several users behind one /64 (one household or office) share the 10 codes, which is plenty for pairing watches by hand.
+- **No client IP** (no usable header, or `TRUSTED_PROXY_HOPS=0`): the per-IP limit is replaced by one site-wide bucket for all such callers, `SITE_CODE_RATE_LIMIT` in `lib/device-pairing.ts` = 100 codes in 10 minutes, and the server logs one warning per process. It is a constant rather than a variable because only a misconfigured deploy reaches it: 100 is far more than people pair by hand, so it does not get in the way while the proxy is being fixed, yet it bounds the `device_pairings` table (pairings are deleted a day after they expire, so at most about 14,400 rows pile up). Callers with a known IP are never counted in it. Before #110 every such caller shared the per-IP limit of 10 in one `unknown` bucket, so ten requests from anyone locked out pairing for everyone for 10 minutes; from #110 to #144 there was no limit at all.
 
 `POST /api/device/token` is paced per pairing instead: a poll that arrives less than `interval` minus one second (4 s; the second absorbs network jitter) after the last answered poll gets `400 { "error": "slow_down" }` (RFC 8628) and changes nothing. A device that gets it should poll 5 seconds less often from then on.
 

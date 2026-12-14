@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import type { Client } from '@libsql/client';
 import { DEVICE_TOKEN_LIFETIME_MS, signDeviceToken } from './auth';
+import { rateLimitKey } from './client-ip';
 import { recordDeviceStatements } from './devices';
 import { hitRateLimit } from './rate-limit';
 
@@ -31,8 +32,21 @@ export const VERIFICATION_PATH = '/link';
 export const USER_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const USER_CODE_LENGTH = 6;
 
-/** Pairing codes one IP may request per 10-minute window. */
+/**
+ * Pairing codes one client may request per 10-minute window. A client is
+ * one IPv4 address or one IPv6 /64 (see rateLimitKey in lib/client-ip.ts).
+ */
 export const CODE_RATE_LIMIT = 10;
+/**
+ * Pairing codes all callers without a known IP may request together per
+ * 10-minute window. Only a misconfigured proxy setup (#110) reaches this
+ * bucket. It is generous so that a club pairing many watches at once is not
+ * stopped: 100 codes in 10 minutes is far more than people pair by hand. It
+ * still bounds database growth: pairings are kept for a day after they
+ * expire, so at most about 100 * 6 * 24 = 14,400 pending rows (a few MB)
+ * can pile up, where without it there is no limit at all.
+ */
+export const SITE_CODE_RATE_LIMIT = 100;
 /** Approval attempts (right or wrong) one user may make per 10-minute window. */
 export const APPROVE_RATE_LIMIT = 10;
 
@@ -83,31 +97,33 @@ function isUserCodeConflict(err: unknown): boolean {
 }
 
 /**
- * Start a pairing for a device. Rate-limited per `clientKey` (the caller's
- * IP, from lib/client-ip.ts). When the IP is unknown (null) the per-IP limit
- * is skipped rather than putting every such caller in one shared bucket that
- * a single client could exhaust for everyone; a warning is logged once so
- * the operator can fix TRUSTED_PROXY_HOPS or the proxy. `newUserCode` is
- * replaceable for tests.
+ * Start a pairing for a device. Rate-limited per client: `clientIp` (from
+ * lib/client-ip.ts) is keyed with rateLimitKey, so one IPv6 /64 counts as
+ * one client. When the IP is unknown (null) the per-IP limit is replaced by
+ * one site-wide bucket with the much higher SITE_CODE_RATE_LIMIT, rather
+ * than the per-IP limit that a single client could use up for everyone; a
+ * warning is logged once so the operator can fix TRUSTED_PROXY_HOPS or the
+ * proxy. `newUserCode` is replaceable for tests.
  */
 export async function createPairing(
   db: Client,
-  clientKey: string | null,
+  clientIp: string | null,
   now: number = Date.now(),
   newUserCode: () => string = generateUserCode
 ): Promise<CreatePairingResult> {
-  if (clientKey === null) {
-    if (!warnedNoClientIp) {
-      warnedNoClientIp = true;
-      console.warn(
-        'Device pairing: no client IP in the proxy headers, so codes are not rate-limited per IP. ' +
-          'Check TRUSTED_PROXY_HOPS and the reverse proxy (see docs/agents/INSTRUCTIONS.md).'
-      );
-    }
-  } else {
-    const limit = await hitRateLimit(db, `device-code:ip:${clientKey}`, CODE_RATE_LIMIT, now);
-    if (!limit.allowed) return { ok: false, retryAfter: limit.retryAfter };
+  if (clientIp === null && !warnedNoClientIp) {
+    warnedNoClientIp = true;
+    console.warn(
+      'Device pairing: no client IP in the proxy headers, so codes are limited only site-wide ' +
+        `(${SITE_CODE_RATE_LIMIT} per 10 minutes for all such callers). ` +
+        'Check TRUSTED_PROXY_HOPS and the reverse proxy (see docs/agents/INSTRUCTIONS.md).'
+    );
   }
+  const limit =
+    clientIp === null
+      ? await hitRateLimit(db, 'device-code:site', SITE_CODE_RATE_LIMIT, now)
+      : await hitRateLimit(db, `device-code:ip:${rateLimitKey(clientIp)}`, CODE_RATE_LIMIT, now);
+  if (!limit.allowed) return { ok: false, retryAfter: limit.retryAfter };
 
   await db.execute({
     sql: `DELETE FROM device_pairings WHERE expires_at < ?`,

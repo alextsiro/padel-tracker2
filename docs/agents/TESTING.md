@@ -26,6 +26,8 @@ Tests live in `tests/`, mirroring the source tree, and are named `*.test.ts`:
 
 `tests/helpers.ts` has `freshDb()`, which points the app at a new throwaway SQLite file and returns an initialised client. Call it in `beforeAll`; each test file gets its own database because Vitest isolates files. Never test against `data/padel.db` or a remote database.
 
+`insertMatch()` in `tests/helpers.ts` takes an optional `createdAt` (`YYYY-MM-DD HH:MM:SS`). Without it, `matches.created_at` is `CURRENT_TIMESTAMP`, which has whole-second resolution, so matches inserted in one test share a second on most runs but not all. Pass a fixed `createdAt` whenever the result or the code path depends on `created_at` order (newest-first lists, tie-breaks by id); otherwise the test, or the branch coverage it gives, changes with the clock (#154).
+
 Tests can import with the `@/` alias (project root), the same as the app, so route handlers load without mocking their imports.
 
 Code that reads cookies through `next/headers` needs a `vi.mock('next/headers', ...)`; see `tests/lib/auth.test.ts`.

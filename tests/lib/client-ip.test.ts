@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { clientIp, normalizeIp, rateLimitKey, trustedProxyHops } from '@/lib/client-ip';
+import { clientIp, ipv6Groups, normalizeIp, rateLimitKey, trustedProxyHops } from '@/lib/client-ip';
 
 const req = (headers: Record<string, string>) => new NextRequest('http://test/api/device/code', { headers });
 
@@ -80,6 +80,25 @@ describe('normalizeIp', () => {
   });
 });
 
+describe('ipv6Groups', () => {
+  it('expands an address into eight groups', () => {
+    expect(ipv6Groups('2001:db8::1')).toEqual([0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]);
+    expect(ipv6Groups('::')).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(ipv6Groups('64:ff9b::192.0.2.33')).toEqual([0x64, 0xff9b, 0, 0, 0, 0, 0xc000, 0x221]);
+    expect(ipv6Groups('1:2:3:4:5:6:7:8')).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('returns null instead of throwing on malformed input', () => {
+    // Too many groups around `::` would need a negative fill.
+    expect(ipv6Groups('1:2:3:4:5::6:7:8:9')).toBeNull();
+    expect(ipv6Groups('1:2:3:4:5:6:7:8:9::1.2.3.4')).toBeNull();
+    // More than one `::`, or not eight groups without one.
+    expect(ipv6Groups('1::2::3')).toBeNull();
+    expect(ipv6Groups('1:2:3')).toBeNull();
+    expect(ipv6Groups('1:2:3:4:5:6:7:8:9')).toBeNull();
+  });
+});
+
 describe('clientIp', () => {
   it('ignores a spoofed left-most X-Forwarded-For entry with one trusted hop', () => {
     // The proxy appended the real peer (203.0.113.7) to what the client sent.
@@ -138,8 +157,10 @@ describe('rateLimitKey', () => {
   });
 
   it('handles compressed forms and zone ids', () => {
+    // The unspecified and loopback addresses are not IPv4-compatible ones.
     expect(rateLimitKey('::')).toBe('::/64');
     expect(rateLimitKey('::1')).toBe('::/64');
+    expect(rateLimitKey('::0.255.255.255')).toBe('::/64');
     expect(rateLimitKey('2001:db8::1')).toBe('2001:db8::/64');
     expect(rateLimitKey('2001:db8::1:0:0:1')).toBe('2001:db8::/64');
     expect(rateLimitKey('fe80::1%eth0')).toBe(rateLimitKey('fe80::2%eth1'));
@@ -151,6 +172,36 @@ describe('rateLimitKey', () => {
     expect(rateLimitKey('203.0.113.8')).toBe('203.0.113.8');
     expect(rateLimitKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
     expect(rateLimitKey('::ffff:cb00:7108')).toBe('203.0.113.8');
+  });
+
+  it('keys NAT64 addresses on the embedded IPv4 address', () => {
+    const a = rateLimitKey('64:ff9b::192.0.2.33');
+    expect(a).toBe('192.0.2.33');
+    expect(rateLimitKey('64:ff9b::c000:221')).toBe(a);
+    expect(rateLimitKey('[64:FF9B:0:0:0:0:C000:0221]:443')).toBe(a);
+    // Same embedded address as a plain IPv4 client: same key.
+    expect(rateLimitKey('192.0.2.33')).toBe(a);
+    // Different embedded addresses: different keys, not one shared /64.
+    expect(rateLimitKey('64:ff9b::198.51.100.2')).toBe('198.51.100.2');
+    expect(rateLimitKey('64:ff9b::198.51.100.2')).not.toBe(a);
+    expect(rateLimitKey('64:ff9b::0.0.0.1')).toBe('0.0.0.1');
+  });
+
+  it('keys translated and IPv4-compatible addresses on the embedded IPv4 address', () => {
+    expect(rateLimitKey('::ffff:0:203.0.113.7')).toBe('203.0.113.7');
+    expect(rateLimitKey('::ffff:0:cb00:7108')).toBe('203.0.113.8');
+    expect(rateLimitKey('::203.0.113.7')).toBe('203.0.113.7');
+    expect(rateLimitKey('::cb00:7108')).toBe('203.0.113.8');
+    expect(rateLimitKey('::1.0.0.0')).toBe('1.0.0.0');
+  });
+
+  it('keeps the /64 key for IPv6 just outside the IPv4-embedding ranges', () => {
+    expect(rateLimitKey('64:ff9b:1::192.0.2.33')).toBe('64:ff9b:1::/64');
+    expect(rateLimitKey('64:ff9b::1:192.0.2.33')).toBe('64:ff9b::/64');
+    expect(rateLimitKey('::1:0:192.0.2.33')).toBe('::/64');
+    expect(rateLimitKey('::fffe:0:192.0.2.33')).toBe('::/64');
+    expect(rateLimitKey('::ffff:1:192.0.2.33')).toBe('::/64');
+    expect(rateLimitKey('1::192.0.2.33')).toBe('1::/64');
   });
 
   it('returns a string that is not an IP address unchanged', () => {

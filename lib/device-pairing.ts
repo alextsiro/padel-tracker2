@@ -34,7 +34,9 @@ export const USER_CODE_LENGTH = 6;
 
 /**
  * Pairing codes one client may request per 10-minute window. A client is
- * one IPv4 address or one IPv6 /64 (see rateLimitKey in lib/client-ip.ts).
+ * one IPv4 address (also when it reaches the app as NAT64 or another
+ * IPv4-embedding IPv6 form) or one IPv6 /64 (see rateLimitKey in
+ * lib/client-ip.ts).
  */
 export const CODE_RATE_LIMIT = 10;
 /**
@@ -42,9 +44,11 @@ export const CODE_RATE_LIMIT = 10;
  * 10-minute window. Only a misconfigured proxy setup (#110) reaches this
  * bucket. It is generous so that a club pairing many watches at once is not
  * stopped: 100 codes in 10 minutes is far more than people pair by hand. It
- * still bounds database growth: pairings are kept for a day after they
- * expire, so at most about 100 * 6 * 24 = 14,400 pending rows (a few MB)
- * can pile up, where without it there is no limit at all.
+ * still bounds the rows that callers with no IP can add: pairings are kept
+ * for a day after they expire, so those callers together leave at most
+ * about 100 * 6 * 24 = 14,400 pending rows (a few MB), where without it
+ * there is no limit at all. Callers with a known IP are not counted here;
+ * each of them is held to CODE_RATE_LIMIT instead.
  */
 export const SITE_CODE_RATE_LIMIT = 100;
 /** Approval attempts (right or wrong) one user may make per 10-minute window. */

@@ -11,6 +11,9 @@ const TEST_SECRET = 'test-secret-0123456789abcdef0123456789';
 
 let db: Client;
 const ids: Record<string, number> = {};
+// Explicit created_at for every match, so the profile's newest-first order
+// never depends on whether the inserts crossed a clock second (#154).
+const SAME_SECOND = '2026-01-01 12:00:00';
 
 beforeAll(async () => {
   db = await freshDb();
@@ -22,7 +25,7 @@ beforeAll(async () => {
     ids[name] = (await findOrCreatePlayer(db, name)).id;
   }
   const names: [string, string, string, string] = ['Alex', 'Bob', 'Cara', 'Dana'];
-  const matchId = await insertMatch(db, names, [2, 1], ids.Alex);
+  const matchId = await insertMatch(db, names, [2, 1], ids.Alex, SAME_SECOND);
   const slots = [
     [1, 1],
     [1, 2],
@@ -36,7 +39,7 @@ beforeAll(async () => {
     });
   }
   // Legacy match with no links: its players only have synthetic negative ids.
-  await insertMatch(db, ['Eve', 'Finn', 'Gus', 'Hana'], [0, 2], ids.Alex);
+  await insertMatch(db, ['Eve', 'Finn', 'Gus', 'Hana'], [0, 2], ids.Alex, SAME_SECOND);
 });
 
 beforeEach(() => {
@@ -118,7 +121,7 @@ describe('GET /api/players/[id]', () => {
   it('lists an unlinked legacy match that the record counts (#86)', async () => {
     // "X" is too short for the player name rules, so a backfill would leave
     // this match unlinked; the leaderboard counts it for Alex by name.
-    const legacyId = await insertMatch(db, [' alex ', 'Bob', 'X', 'Eve'], [1, 2], ids.Alex);
+    const legacyId = await insertMatch(db, [' alex ', 'Bob', 'X', 'Eve'], [1, 2], ids.Alex, SAME_SECOND);
     const res = await authed(String(ids.Alex));
     expect(res.status).toBe(200);
     const body = await res.json();

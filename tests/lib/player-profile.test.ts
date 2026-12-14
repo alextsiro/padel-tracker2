@@ -15,11 +15,18 @@ const ids: Record<string, number> = {};
 
 type Four = [string, string, string, string];
 
-async function linked(names: Four, sets: [number, number]): Promise<number> {
+// Every match in this file gets an explicit created_at. With the column
+// default (CURRENT_TIMESTAMP, whole seconds) a test's matches only sometimes
+// shared a second, so which branches of the profile's newest-first sort ran
+// depended on the clock and lib/stats.ts branch coverage changed between runs
+// (#154). Matches share SAME_SECOND unless a test is about created_at order.
+const SAME_SECOND = '2026-01-01 12:00:00';
+
+async function linked(names: Four, sets: [number, number], createdAt = SAME_SECOND): Promise<number> {
   for (const name of names) {
     if (!ids[name]) ids[name] = (await findOrCreatePlayer(db, name)).id;
   }
-  const matchId = await insertMatch(db, names, sets, ids[names[0]]);
+  const matchId = await insertMatch(db, names, sets, ids[names[0]], createdAt);
   const slots = [
     [1, 1],
     [1, 2],
@@ -75,7 +82,7 @@ describe('getPlayerProfile', () => {
 
   it('returns null for zero, fractional and negative (legacy) ids', async () => {
     // Add a legacy match here so the test does not rely on others' data.
-    await insertMatch(db, ['NegOnly', 'NegTwo', 'NegThree', 'NegFour'], [1, 0], ids.Reg);
+    await insertMatch(db, ['NegOnly', 'NegTwo', 'NegThree', 'NegFour'], [1, 0], ids.Reg, SAME_SECOND);
     const board = await computeLeaderboard(db);
     const legacy = board.find((e) => e.player_name === 'NegOnly');
     expect(legacy?.user_id).toBeLessThan(0);
@@ -137,6 +144,7 @@ describe('getPlayerProfile', () => {
     });
     expect(typeof recent[0].created_at).toBe('string');
     // Ids descend because all matches share a created_at second here.
+    expect(new Set(recent.map((m) => m.created_at))).toEqual(new Set([SAME_SECOND]));
     const matchIds = recent.map((m) => m.match_id);
     expect(matchIds).toEqual([...matchIds].sort((a, b) => b - a));
   });
@@ -176,7 +184,7 @@ describe('getPlayerProfile', () => {
   });
 
   it('has no partner for a backfilled match that named the player twice', async () => {
-    await insertMatch(db, ['Twice', 'Twice', 'TwiceX1', 'TwiceX2'], [2, 0], ids.Reg);
+    await insertMatch(db, ['Twice', 'Twice', 'TwiceX1', 'TwiceX2'], [2, 0], ids.Reg, SAME_SECOND);
     await backfillMatchPlayers(db);
     const board = await computeLeaderboard(db);
     const twice = board.find((e) => e.player_name === 'Twice');
@@ -217,7 +225,7 @@ describe('getPlayerProfile with unlinked legacy matches (#86)', () => {
   }
 
   it('lists an unlinked match and counts its partner by name key', async () => {
-    const legacyId = await insertMatch(db, ['  LEA', 'mo ', 'X', 'Y'], [0, 2], ids.Reg);
+    const legacyId = await insertMatch(db, ['  LEA', 'mo ', 'X', 'Y'], [0, 2], ids.Reg, SAME_SECOND);
     expect(await backfillMatchPlayers(db)).toBe(0);
     const profile = await expectConsistent(ids.Lea);
     expect(profile.stats.matches_played).toBe(2);
@@ -245,7 +253,7 @@ describe('getPlayerProfile with unlinked legacy matches (#86)', () => {
   });
 
   it('gives a partner without a user the legacy name and its leaderboard id', async () => {
-    await insertMatch(db, ['X', 'Y', 'Nobody Here', 'lea'], [1, 1], ids.Reg);
+    await insertMatch(db, ['X', 'Y', 'Nobody Here', 'lea'], [1, 1], ids.Reg, SAME_SECOND);
     const profile = await expectConsistent(ids.Lea);
     const nobody = (await computeLeaderboard(db)).find((e) => e.player_name === 'Nobody Here');
     expect(nobody?.user_id).toBeLessThan(0);
@@ -266,12 +274,12 @@ describe('getPlayerProfile with unlinked legacy matches (#86)', () => {
   });
 
   it('counts a repeated name once, on the first slot\'s team, with no partner', async () => {
-    await insertMatch(db, ['Lea', 'LEA', 'X', 'Y'], [3, 0], ids.Reg);
+    await insertMatch(db, ['Lea', 'LEA', 'X', 'Y'], [3, 0], ids.Reg, SAME_SECOND);
     let profile = await expectConsistent(ids.Lea);
     expect(profile.recent_matches[0]).toMatchObject({ team: 1, result: 'win', partner: null });
 
     // On both teams, the player counts for team 1 with the team 1 partner.
-    await insertMatch(db, ['Mo', 'Lea', 'X', 'lea'], [0, 1], ids.Reg);
+    await insertMatch(db, ['Mo', 'Lea', 'X', 'lea'], [0, 1], ids.Reg, SAME_SECOND);
     profile = await expectConsistent(ids.Lea);
     expect(profile.recent_matches[0]).toMatchObject({
       team: 1,
@@ -294,5 +302,33 @@ describe('getPlayerProfile with unlinked legacy matches (#86)', () => {
   it('agrees with the leaderboard for every user', async () => {
     const users = (await computeLeaderboard(db)).filter((e) => e.user_id > 0);
     for (const entry of users) await expectConsistent(entry.user_id);
+  });
+});
+
+describe('getPlayerProfile match order by created_at (#154)', () => {
+  it('lists linked and unlinked legacy matches newest first, whatever their ids', async () => {
+    // Ids rise in insertion order, created_at does not: the newest match is
+    // the unlinked legacy one ("X" and "Y" keep it unlinked), inserted last.
+    const middle = await linked(['Clock', 'Tock', 'ClockX1', 'ClockX2'], [2, 0], '2026-02-02 08:00:00');
+    const oldest = await linked(['Clock', 'Tock', 'ClockX1', 'ClockX2'], [0, 2], '2026-01-01 08:00:00');
+    const newest = await insertMatch(db, ['Clock', 'Tock', 'X', 'Y'], [1, 1], ids.Reg, '2026-03-03 08:00:00');
+    expect(await backfillMatchPlayers(db)).toBe(0);
+
+    const profile = await getPlayerProfile(db, ids.Clock);
+    expect(profile?.recent_matches.map((m) => [m.match_id, m.created_at, m.result])).toEqual([
+      [newest, '2026-03-03 08:00:00', 'draw'],
+      [middle, '2026-02-02 08:00:00', 'win'],
+      [oldest, '2026-01-01 08:00:00', 'loss'],
+    ]);
+    expect(profile?.partners).toEqual([
+      { user_id: ids.Tock, username: 'Tock', matches_played: 3, wins: 1, draws: 1, losses: 1, win_percentage: (1 / 3) * 100 },
+    ]);
+  });
+
+  it('puts the higher id first within one created_at second', async () => {
+    const first = await linked(['Tick', 'TickMate', 'TickX1', 'TickX2'], [2, 0]);
+    const second = await insertMatch(db, ['Tick', 'TickMate', 'X', 'Y'], [0, 2], ids.Reg, SAME_SECOND);
+    const profile = await getPlayerProfile(db, ids.Tick);
+    expect(profile?.recent_matches.map((m) => m.match_id)).toEqual([second, first]);
   });
 });

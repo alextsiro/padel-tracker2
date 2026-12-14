@@ -26,4 +26,18 @@ class ServerConfig {
         }
         return url;
     }
+
+    // The URL without its "https://" or "http://" scheme, for showing on
+    // the small screen ("Open padel.example.com/link").
+    static function displayHost(url as String) as String {
+        var prefixes = ["https://", "http://"] as Array<String>;
+        for (var i = 0; i < prefixes.size(); i++) {
+            var prefix = prefixes[i];
+            if (url.length() > prefix.length()
+                && (url.substring(0, prefix.length()) as String).equals(prefix)) {
+                return url.substring(prefix.length(), url.length()) as String;
+            }
+        }
+        return url;
+    }
 }

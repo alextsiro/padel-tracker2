@@ -5,6 +5,14 @@
     <string id="MenuLeaderboard">Leaderboard</string>
     <string id="MenuMyStats">My stats</string>
     <string id="MenuLinkWatch">Link watch</string>
+    <string id="MenuUnlink">Unlink</string>
+    <string id="LinkNoServer">Set the server in Garmin Connect</string>
+    <string id="LinkRequesting">Getting a code...</string>
+    <string id="LinkOpen">Open $1$</string>
+    <string id="LinkLinked">Linked as $1$</string>
+    <string id="LinkExpired">Code expired. Press start to try again.</string>
+    <string id="LinkNoConnection">No connection. Press start to try again.</string>
+    <string id="LinkError">Server error. Press start to try again.</string>
     <string id="ComingSoon">Coming soon</string>
     <string id="ServerUrlTitle">Server URL</string>
     <string id="ServerUrlPrompt">Address of the Padel Tracker server, for example https://padel.example.com</string>

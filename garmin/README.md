@@ -1,6 +1,6 @@
 # Padel Tracker watch app (Garmin Connect IQ)
 
-A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. For now it is a scaffold: a main menu with placeholder entries (New match, Leaderboard, My stats, Link watch).
+A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has placeholder entries (New match, Leaderboard, My stats) and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
 
 Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
 
@@ -11,8 +11,10 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `manifest.xml` | App id, type `watch-app`, target devices, minimum API level 4.0.0, `Communications` permission |
 | `monkey.jungle` | Build configuration (`source/` and `tests/` as source paths, `resources/`) |
 | `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
+| `source/api/` | `ApiClient` (the only code that calls the server), `ApiResult`, `ApiStatus` (response code mapping) and `TokenStore` (token and username in `Application.Storage`) |
+| `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), and the thin `LinkWatchView`, `LinkWatchDelegate` and `LinkWatchScreen` |
 | `resources/` | Strings, launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
-| `tests/` | Run No Evil unit tests (`(:test)` functions) |
+| `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
 | `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
 
 ## Building on a developer machine
@@ -53,6 +55,14 @@ The app never hardcodes a server. It reads the `serverUrl` setting (`ServerConfi
 
 - **Installed from the Connect IQ store:** open the Garmin Connect app on the phone, go to the watch, **Activities & Apps** (or **Connect IQ Apps**), **Padel Tracker**, **Settings**, and fill in **Server URL**.
 - **Simulator:** **File > Edit Persistent Storage > Edit Application.Properties data**, or **Settings > App Settings Editor** in the SDK's tools.
+
+## Linking the watch
+
+**Link watch** calls `POST /api/device/code` and shows a six-character code (split as `ABC-234`) with `Open <server>/link`. On that page, logged in, the user types the code. Meanwhile the watch polls `POST /api/device/token` every `interval` seconds (5 by default): `428` keeps it waiting, `410` or `404` shows that the code expired, and `200` stores the token and username with `Application.Storage` and shows `Linked as <username>`. Three failed polls in a row (no connection or a `5xx`) end the attempt; select (start) tries again, back cancels.
+
+`ApiClient` sends `Authorization: Bearer <token>` once paired and maps every response to success, unauthorized (`401`), no connection (negative Connect IQ codes) or server error. On a `401` it clears the stored token and calls its `onUnauthorized` handler; screens that call the API pass `LinkWatchScreen.onUnauthorized`, which shows the Link watch screen. **Unlink** forgets the token on the watch only: a device token cannot revoke itself (`DELETE /api/devices/[id]` needs a web session), so the device stays listed for the user until they revoke it from a web session or it expires. The token is never logged or shown.
+
+If `serverUrl` is empty, the screen shows "Set the server in Garmin Connect".
 
 ## CI
 

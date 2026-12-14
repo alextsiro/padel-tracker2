@@ -34,6 +34,17 @@ async function addUser(name: string): Promise<number> {
   return Number(res.lastInsertRowid);
 }
 
+async function maxRowid(): Promise<number> {
+  const { rows } = await db.execute(`SELECT COALESCE(MAX(rowid), 0) AS n FROM devices`);
+  return Number(rows[0].n);
+}
+
+/** Ids of the devices recorded after `rowid`. */
+async function deviceIdsSince(rowid: number): Promise<string[]> {
+  const { rows } = await db.execute({ sql: `SELECT id FROM devices WHERE rowid > ? ORDER BY rowid`, args: [rowid] });
+  return rows.map((r) => String(r.id));
+}
+
 async function newPairing(now = NOW) {
   const result = await createPairing(db, ip(), now);
   if (!result.ok) throw new Error('rate limited');
@@ -148,11 +159,22 @@ describe('the pairing flow', () => {
     expect(first).toEqual({ status: 'ok', token: expect.any(String), username: 'Alex' });
     const claims = decodeJwt((first as { token: string }).token);
     expect(claims).toMatchObject({ userId: alex, username: 'Alex', email: 'alex@test.com', device: true });
+    expect(claims.exp).toBe(Math.floor((NOW + 15_000) / 1000) + 180 * 86400);
+
+    // The token is recorded as a device whose id is its jti (#109).
+    const { rows } = await db.execute({
+      sql: `SELECT user_id, created_at, expires_at FROM devices WHERE id = ?`,
+      args: [String(claims.jti)],
+    });
+    expect(rows.map((r) => [Number(r.user_id), Number(r.created_at), Number(r.expires_at)])).toEqual([
+      [alex, NOW + 15_000, NOW + 15_000 + 180 * 86400 * 1000],
+    ]);
 
     expect(await collectDeviceToken(db, p.device_code, NOW + 20_000)).toEqual({ status: 'gone' });
   });
 
   it('gives the token to only one of two concurrent collects', async () => {
+    const before = await maxRowid();
     const p = await newPairing();
     await approvePairing(db, alex, p.user_code, NOW);
     const results = await Promise.all([
@@ -160,9 +182,13 @@ describe('the pairing flow', () => {
       collectDeviceToken(db, p.device_code, NOW),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual(['gone', 'ok']);
+    // Only the winning poll's device is recorded.
+    const ok = results.find((r) => r.status === 'ok') as { token: string };
+    expect(await deviceIdsSince(before)).toEqual([decodeJwt(ok.token).jti]);
   });
 
   it('refuses a collect that loses the race after reading the row', async () => {
+    const before = await maxRowid();
     const p = await newPairing();
     await approvePairing(db, alex, p.user_code, NOW);
     // Another poll collects between this poll's read and its update.
@@ -174,6 +200,8 @@ describe('the pairing flow', () => {
       return res;
     });
     expect(await collectDeviceToken(db, p.device_code, NOW)).toEqual({ status: 'gone' });
+    vi.restoreAllMocks();
+    expect(await deviceIdsSince(before)).toEqual([]);
   });
 
   it('reports an unknown device code', async () => {

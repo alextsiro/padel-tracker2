@@ -15,7 +15,7 @@ npm run dev
 
 Open http://localhost:3000. With no configuration the app stores its data in `data/padel.db`. The `data/` folder and the database file are created on the first request. The folder is ignored by git.
 
-Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here. Production deployment on Turso, importing an existing SQLite database, and backup and restore are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Setup, all commands and the environment variables are documented in [docs/agents/INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md). Check there rather than relying on a copy here. Production deployment on Turso, importing an existing SQLite database, and backup and restore are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Production runs on Vercel and deploys every push to `main` ([Deploying on Vercel](docs/DEPLOYMENT.md#deploying-on-vercel)); the checks before tagging a release are in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Garmin watch app
 

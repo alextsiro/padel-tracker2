@@ -16,6 +16,11 @@ class MatchStore {
         return PadelMatch.fromDictionary(Application.Storage.getValue("currentMatch"));
     }
 
+    // True when a match is stored, without reading it.
+    static function hasMatch() as Boolean {
+        return Application.Storage.getValue("currentMatch") instanceof Dictionary;
+    }
+
     // True when the stored match was ended early with "End match".
     static function isEnded() as Boolean {
         var ended = Application.Storage.getValue("currentMatchEnded");

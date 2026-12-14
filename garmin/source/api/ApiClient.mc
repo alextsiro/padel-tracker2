@@ -5,16 +5,21 @@ import Toybox.Lang;
 // POST requests to the `serverUrl` setting, adds the stored device token as
 // `Authorization: Bearer <token>`, and hands the callback an ApiResult.
 //
-// On a 401 it clears the stored token and calls the `onUnauthorized`
-// handler (screens pass one that returns to the Link watch screen).
+// On a 401 it clears the stored token and the cached stats summary of that
+// account, and calls the `onUnauthorized` handler (screens pass one that
+// returns to the Link watch screen).
 //
 // One request at a time per client: a new request replaces the callback of
-// one still in flight. Never log the token or the request headers.
+// one still in flight. A screen that closes calls cancel(), so a response
+// that arrives later reaches neither its callback nor the 401 handler.
+// Never log the token or the request headers.
 class ApiClient {
 
     private var _baseUrl as String;
     private var _onUnauthorized as Method or Null;
-    private var _callback as Method or Null;
+    // Hidden (not private) so test clients can hold a callback without
+    // sending a request.
+    hidden var _callback as Method or Null;
 
     // `baseUrl` is the normalized server URL (ServerConfig.serverUrl()).
     function initialize(baseUrl as String, onUnauthorized as Method or Null) {
@@ -65,6 +70,15 @@ class ApiClient {
         );
     }
 
+    // The screen using this client closed: drops the callback of a request
+    // still in flight and the 401 handler, which point back at the screen.
+    // A later 401 still clears the token and the cached summary. Requests
+    // sent after this get their callback, but a 401 no longer opens a screen.
+    function cancel() as Void {
+        _callback = null;
+        _onUnauthorized = null;
+    }
+
     // Called by Communications when the response arrives.
     function onResponse(responseCode as Number, data as Dictionary or String or Null) as Void {
         var result = handleResponse(responseCode, data);
@@ -81,6 +95,7 @@ class ApiClient {
         var result = new ApiResult(responseCode, data);
         if (result.status == ApiStatus.UNAUTHORIZED) {
             TokenStore.clear();
+            SummaryCache.clear();
             var handler = _onUnauthorized;
             if (handler != null) {
                 handler.invoke();

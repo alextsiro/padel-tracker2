@@ -16,9 +16,25 @@ The app talks to the database through `@libsql/client` (`lib/db.ts`). It reads t
 | `TURSO_AUTH_TOKEN` | A database token created with `turso db tokens create` |
 | `JWT_SECRET` | Required when `NODE_ENV=production` (which `next start` sets): at least 32 characters, or register, login and every signed-in request fail with an error. Generate one with `openssl rand -base64 48`. Changing it signs everyone out |
 | `ALLOWED_ORIGINS` | Optional. Comma-separated origins (with scheme, for example `https://padel.example.com`) allowed to call `/api/*` cross-origin. The app's own origin, including the Flutter client at `/app`, always works |
-| `TRUSTED_PROXY_HOPS` | Optional, default `1`. How many reverse proxies in front of the app append to `X-Forwarded-For`; the pairing-code rate limit keys on the entry this many places from the right. Keep `1` for one proxy or a host that replaces the header (Vercel), set `2` for two (for example Cloudflare in front of nginx). Do not expose a bare `next start` without a proxy. See [Client IP and proxies](agents/INSTRUCTIONS.md#client-ip-and-proxies) |
+| `TRUSTED_PROXY_HOPS` | Optional, default `1`. How many reverse proxies in front of the app append to `X-Forwarded-For`; the pairing-code rate limit keys on the entry this many places from the right. Keep `1` for one proxy or a host that replaces the header (Vercel), set `2` for two (for example Cloudflare in front of nginx). The proxy must append the client address to `X-Forwarded-For` (see [Reverse proxy](#reverse-proxy)). Do not expose a bare `next start` without a proxy. See [Client IP and proxies](agents/INSTRUCTIONS.md#client-ip-and-proxies) |
 
 The schema is created and upgraded by the numbered migrations in `lib/migrations/`. The app applies pending migrations on its first database call, and `npm run db:migrate` runs the same code ahead of time (see [Database migrations](agents/INSTRUCTIONS.md#database-migrations)).
+
+### Reverse proxy
+
+`POST /api/device/code` (watch pairing) is rate-limited per client: 10 codes per IPv4 address or per IPv6 /64 in 10 minutes. The app finds the client address in `X-Forwarded-For`, trusting only the right-most `TRUSTED_PROXY_HOPS` entries, so **the proxy in front of the app must append the client address to `X-Forwarded-For`**. A proxy that only sets `X-Real-IP` and passes the client's `X-Forwarded-For` through lets each client pick its own key, or puts everyone in one bucket. Hosted platforms (Vercel, Fly.io, Render, Railway) already do this. For nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+`$proxy_add_x_forwarded_for` is the client's header with `$remote_addr` appended. If the server logs `Device pairing: no client IP in the proxy headers`, the app cannot see the client address: check the proxy and `TRUSTED_PROXY_HOPS`. Until then all such callers share a site-wide limit of 100 codes in 10 minutes. Details are in [Client IP and proxies](agents/INSTRUCTIONS.md#client-ip-and-proxies).
 
 ## Never commit secrets or databases
 

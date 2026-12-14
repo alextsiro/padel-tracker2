@@ -28,9 +28,57 @@ export function trustedProxyHops(): number {
 }
 
 /**
- * The address in a proxy header entry, without a port, in one canonical
- * spelling (IPv4-mapped IPv6 becomes IPv4, IPv6 is lower-cased), or null
- * when the entry is not an IP address.
+ * The eight 16-bit groups of a valid IPv6 address (no zone id), with `::`
+ * expanded and a dotted IPv4 tail split into two groups.
+ */
+function ipv6Groups(ip: string): number[] {
+  const toGroups = (part: string): number[] => {
+    if (!part) return [];
+    return part.split(':').flatMap((g) => {
+      if (!g.includes('.')) return [parseInt(g, 16)];
+      const [a, b, c, d] = g.split('.').map(Number);
+      return [(a << 8) | b, (c << 8) | d];
+    });
+  };
+  const halves = ip.split('::');
+  const head = toGroups(halves[0]);
+  if (halves.length === 1) return head;
+  const tail = toGroups(halves[1]);
+  return [...head, ...new Array<number>(8 - head.length - tail.length).fill(0), ...tail];
+}
+
+/**
+ * RFC 5952 text for eight IPv6 groups: lower-case hex without leading zeros,
+ * the longest run of two or more zero groups (the first one on a tie)
+ * written as `::`.
+ */
+function formatIpv6(groups: number[]): string {
+  let bestStart = -1;
+  let bestLen = 1;
+  for (let i = 0; i < 8; ) {
+    if (groups[i] !== 0) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < 8 && groups[j] === 0) j++;
+    if (j - i > bestLen) {
+      bestStart = i;
+      bestLen = j - i;
+    }
+    i = j;
+  }
+  const hex = (gs: number[]) => gs.map((g) => g.toString(16)).join(':');
+  if (bestStart < 0) return hex(groups);
+  return `${hex(groups.slice(0, bestStart))}::${hex(groups.slice(bestStart + bestLen))}`;
+}
+
+/**
+ * The address in a proxy header entry, without a port or IPv6 zone id, in
+ * one canonical spelling, or null when the entry is not an IP address.
+ * IPv4-mapped IPv6 (`::ffff:198.51.100.2`, also in hex) becomes IPv4; other
+ * IPv6 is written in RFC 5952 form, so every spelling of one address
+ * (`2001:DB8:0:0::1`, `2001:db8::0001`) gives the same string.
  */
 export function normalizeIp(entry: string): string | null {
   let ip = entry.trim();
@@ -38,8 +86,33 @@ export function normalizeIp(entry: string): string | null {
   if (bracketed) ip = bracketed[1];
   else if (/^[\d.]+:\d+$/.test(ip)) ip = ip.slice(0, ip.lastIndexOf(':'));
   ip = ip.toLowerCase();
-  if (ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4) ip = ip.slice(7);
-  return isIP(ip) ? ip : null;
+  // A zone id (fe80::1%eth0, or %25eth0 inside a URL) names a local
+  // interface, not part of the address.
+  if (ip.includes(':') && ip.includes('%')) ip = ip.slice(0, ip.indexOf('%'));
+  const version = isIP(ip);
+  if (version === 4) return ip;
+  if (version !== 6) return null;
+  const groups = ipv6Groups(ip);
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+  }
+  return formatIpv6(groups);
+}
+
+/**
+ * The rate-limit key for a client address. IPv4 (and IPv4-mapped IPv6) is
+ * keyed on the whole address. IPv6 is keyed on its /64 prefix, written as
+ * `2001:db8:0:1::/64`: an ISP or host hands one customer at least a /64,
+ * and the customer can pick any of its 2^64 addresses, so a per-address
+ * limit would not hold back a single client. Any spelling of an address is
+ * accepted; a string that is not an IP address is returned unchanged.
+ */
+export function rateLimitKey(ip: string): string {
+  const normal = normalizeIp(ip);
+  if (normal === null) return ip;
+  if (isIP(normal) === 4) return normal;
+  const groups = ipv6Groups(normal);
+  return `${formatIpv6([...groups.slice(0, 4), 0, 0, 0, 0])}/64`;
 }
 
 /**

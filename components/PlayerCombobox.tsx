@@ -45,11 +45,6 @@ export default function PlayerCombobox({
   const [loading, setLoading] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const valueRef = useRef(value);
-
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
 
   const query = draft ?? value.username;
 
@@ -87,10 +82,6 @@ export default function PlayerCombobox({
       if (!rootRef.current?.contains(e.target as Node)) {
         setOpen(false);
         setDraft(null);
-        const sel = valueRef.current;
-        if (sel.id == null && sel.username.trim()) {
-          // keep typed new-player name via parent value; draft cleared
-        }
       }
     }
     document.addEventListener('mousedown', onDocClick);
@@ -215,9 +206,11 @@ export default function PlayerCombobox({
           {loading && options.length === 0 && (
             <li className="px-4 py-3 text-sm text-gray-500">Searching…</li>
           )}
+          {/* Only blank text gets here: non-blank text always lists a
+              match, a Create option or the length error (newPlayerOption). */}
           {!loading && items.length === 0 && !nameError && (
             <li className="px-4 py-3 text-sm text-gray-500">
-              {query.trim() ? 'No matches' : `Type a name (${NAME_LENGTH_HINT}) to create a player`}
+              Type a name ({NAME_LENGTH_HINT}) to create a player
             </li>
           )}
           {nameError && (

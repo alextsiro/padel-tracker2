@@ -6,7 +6,7 @@ It is a Next.js 16 (App Router) app written in TypeScript, storing data with lib
 
 ## Quick start
 
-Requires Node.js 22.
+Requires Node.js 22.22.2 or later (the exact range is the `engines` field in `package.json`; see [INSTRUCTIONS.md](docs/agents/INSTRUCTIONS.md#setup)).
 
 ```bash
 npm ci

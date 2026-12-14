@@ -29,9 +29,11 @@ export function trustedProxyHops(): number {
 
 /**
  * The eight 16-bit groups of a valid IPv6 address (no zone id), with `::`
- * expanded and a dotted IPv4 tail split into two groups.
+ * expanded and a dotted IPv4 tail split into two groups, or null when the
+ * text does not make eight groups (callers check with isIP first; the guard
+ * keeps a malformed header from throwing if that check ever moves).
  */
-function ipv6Groups(ip: string): number[] {
+export function ipv6Groups(ip: string): number[] | null {
   const toGroups = (part: string): number[] => {
     if (!part) return [];
     return part.split(':').flatMap((g) => {
@@ -41,10 +43,41 @@ function ipv6Groups(ip: string): number[] {
     });
   };
   const halves = ip.split('::');
+  if (halves.length > 2) return null;
   const head = toGroups(halves[0]);
-  if (halves.length === 1) return head;
+  if (halves.length === 1) return head.length === 8 ? head : null;
   const tail = toGroups(halves[1]);
-  return [...head, ...new Array<number>(8 - head.length - tail.length).fill(0), ...tail];
+  const fill = 8 - head.length - tail.length;
+  if (fill < 0) return null;
+  return [...head, ...new Array<number>(fill).fill(0), ...tail];
+}
+
+/** Dotted IPv4 text for the last two of eight IPv6 groups. */
+function ipv4Tail(groups: number[]): string {
+  return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+}
+
+/**
+ * The IPv4 address embedded in an IPv6 address that stands for an IPv4
+ * client, or null for any other IPv6 address:
+ * - `64:ff9b::/96`, NAT64 (RFC 6052): an IPv6-only network's gateway
+ *   translating IPv4 clients;
+ * - `::ffff:0:0:0/96`, IPv4-translated (RFC 7915, `::ffff:0:a.b.c.d`);
+ * - `::/96`, deprecated IPv4-compatible (RFC 4291, `::a.b.c.d`), only when
+ *   the IPv4 address is outside 0.0.0.0/8. That keeps the unspecified
+ *   address `::` and the loopback `::1` (which would read as 0.0.0.0 and
+ *   0.0.0.1, neither a real client) as IPv6.
+ * IPv4-mapped `::ffff:a.b.c.d` is unwrapped earlier, by normalizeIp.
+ */
+function embeddedIpv4(groups: number[]): string | null {
+  const [g0, g1, g2, g3, g4, g5, g6] = groups;
+  const zero4 = g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0;
+  if (g0 === 0x64 && g1 === 0xff9b && zero4) return ipv4Tail(groups);
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0) {
+    if (g4 === 0xffff && g5 === 0) return ipv4Tail(groups);
+    if (g4 === 0 && g5 === 0 && g6 >> 8 !== 0) return ipv4Tail(groups);
+  }
+  return null;
 }
 
 /**
@@ -93,15 +126,18 @@ export function normalizeIp(entry: string): string | null {
   if (version === 4) return ip;
   if (version !== 6) return null;
   const groups = ipv6Groups(ip);
-  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
-    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
-  }
+  if (groups === null) return null;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) return ipv4Tail(groups);
   return formatIpv6(groups);
 }
 
 /**
  * The rate-limit key for a client address. IPv4 (and IPv4-mapped IPv6) is
- * keyed on the whole address. IPv6 is keyed on its /64 prefix, written as
+ * keyed on the whole address, and so is an IPv6 address that embeds an
+ * IPv4 client (NAT64 `64:ff9b::a.b.c.d`, `::ffff:0:a.b.c.d`, `::a.b.c.d`;
+ * see embeddedIpv4): its key is the IPv4 address, the same as when that
+ * client connects over IPv4, so all IPv4 users behind one NAT64 gateway do
+ * not share one /64 key. Other IPv6 is keyed on its /64 prefix, written as
  * `2001:db8:0:1::/64`: an ISP or host hands one customer at least a /64,
  * and the customer can pick any of its 2^64 addresses, so a per-address
  * limit would not hold back a single client. Any spelling of an address is
@@ -112,7 +148,8 @@ export function rateLimitKey(ip: string): string {
   if (normal === null) return ip;
   if (isIP(normal) === 4) return normal;
   const groups = ipv6Groups(normal);
-  return `${formatIpv6([...groups.slice(0, 4), 0, 0, 0, 0])}/64`;
+  if (groups === null) return ip;
+  return embeddedIpv4(groups) ?? `${formatIpv6([...groups.slice(0, 4), 0, 0, 0, 0])}/64`;
 }
 
 /**

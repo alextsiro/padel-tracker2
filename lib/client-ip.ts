@@ -62,7 +62,7 @@ function ipv4Tail(groups: number[]): string {
  * client, or null for any other IPv6 address:
  * - `64:ff9b::/96`, NAT64 (RFC 6052): an IPv6-only network's gateway
  *   translating IPv4 clients;
- * - `::ffff:0:0/96`, IPv4-translated (RFC 2765, `::ffff:0:a.b.c.d`);
+ * - `::ffff:0:0:0/96`, IPv4-translated (RFC 7915, `::ffff:0:a.b.c.d`);
  * - `::/96`, deprecated IPv4-compatible (RFC 4291, `::a.b.c.d`), only when
  *   the IPv4 address is outside 0.0.0.0/8. That keeps the unspecified
  *   address `::` and the loopback `::1` (which would read as 0.0.0.0 and

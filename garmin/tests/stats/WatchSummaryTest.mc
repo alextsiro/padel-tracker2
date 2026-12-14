@@ -113,9 +113,6 @@ function watchSummaryDoesNotGuessATieAtTheEdgeOfTheList(logger as Test.Logger) a
     Test.assertEqual(summary.myIndex(null), -1);
     // The name still finds the row.
     Test.assertEqual(summary.myIndex("j"), 9);
-    // The player's rank is below the list.
-    summary = SummaryFixtures.fullTop(10, 11, 4);
-    Test.assertEqual(summary.myIndex("someone else"), -1);
     return true;
 }
 

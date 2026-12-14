@@ -36,10 +36,9 @@ class StatsController {
         if (fresh != null && username != null) {
             SummaryCache.save(fresh, username);
         }
-        if (flow.state == StatsState.UNPAIRED || result.status == ApiStatus.UNAUTHORIZED) {
-            // The ApiClient has cleared the token and replaced this screen
-            // with Link watch: forget the stats and the view.
-            SummaryCache.clear();
+        if (flow.state == StatsState.UNPAIRED) {
+            // The ApiClient has cleared the token and the cached summary and
+            // replaced this screen with Link watch: forget the view.
             _onChange = null;
             return;
         }

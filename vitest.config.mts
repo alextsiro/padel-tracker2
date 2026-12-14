@@ -15,7 +15,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       // Widen this list as areas gain tests (see docs/agents/TESTING.md).
-      include: ['lib/**/*.ts', 'app/api/**/*.ts'],
+      include: ['lib/**/*.ts', 'app/api/**/*.ts', 'components/**/*.tsx'],
       reporter: ['text', 'lcov'],
       thresholds: {
         lines: 70,

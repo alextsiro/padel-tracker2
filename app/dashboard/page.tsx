@@ -3,6 +3,7 @@ import { loginUrl } from '@/lib/redirect';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/lib/db';
 import Link from 'next/link';
+import DashboardGreeting from '@/components/DashboardGreeting';
 
 interface Match {
   id: number;
@@ -46,12 +47,7 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-8">
       {/* Welcome Section */}
-      <div className="bg-gradient-to-r from-green-600/20 to-blue-600/20 border border-green-600/30 rounded-2xl p-8">
-        <h1 className="text-4xl font-bold text-white">
-          {getTimeGreeting()}, <span className="text-green-400">{session.username}</span>! 🎾
-        </h1>
-        <p className="text-gray-300 mt-2 text-lg">Let&apos;s make some memories on the court today</p>
-      </div>
+      <DashboardGreeting greeting={getTimeGreeting()} username={session.username} />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -4,7 +4,13 @@ import Toybox.Lang;
 (:test)
 class PairingFlowFixtures {
 
-    // A flow that has received a code and is polling for the token.
+    // When the code of waiting() arrived (Time.now().value(), in seconds).
+    static function codeTime() as Number {
+        return 1700000000;
+    }
+
+    // A flow that has received a code (valid for 600 seconds) and is polling
+    // for the token.
     static function waiting() as PairingFlow {
         var flow = new PairingFlow();
         flow.start("https://padel.example.com");
@@ -14,7 +20,7 @@ class PairingFlowFixtures {
             "verification_path" => "/link",
             "expires_in" => 600,
             "interval" => 7
-        }));
+        }), codeTime());
         return flow;
     }
 }

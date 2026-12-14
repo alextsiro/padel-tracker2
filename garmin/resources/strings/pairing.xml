@@ -1,0 +1,6 @@
+<!-- Strings of the Link watch screen and Unlink added in #132. Kept apart
+     from strings.xml so pairing changes do not touch the shared file. -->
+<strings>
+    <string id="LinkRateLimited">Too many attempts, try again later</string>
+    <string id="UnlinkConfirm">Unlink this watch?</string>
+</strings>

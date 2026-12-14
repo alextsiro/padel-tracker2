@@ -1,5 +1,6 @@
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.Time;
 
 (:test)
 function pairingControllerShowsNoServerWithoutAClient(logger as Test.Logger) as Boolean {
@@ -87,5 +88,40 @@ function pairingControllerIgnoresALateResponseAfterCancel(logger as Test.Logger)
     Test.assertEqual(controller.flow.state, PairingState.CANCELLED);
     Test.assert(!TokenStore.isPaired());
     saved.restore();
+    return true;
+}
+
+(:test)
+function pairingControllerStopsPollingOnceTheCodeExpires(logger as Test.Logger) as Boolean {
+    var counter = new CallCounter();
+    var client = new FakeApiClient();
+    client.respondWith(200, {"device_code" => "secret", "user_code" => "ABC234", "interval" => 5, "expires_in" => 600});
+    var controller = new PairingController(client, counter.method(:onCall));
+    controller.start();
+    var deadline = controller.flow.expiresAt;
+    Test.assert(deadline != null);
+    Test.assert((deadline as Number) >= Time.now().value() + 599);
+
+    // The deadline passed while the watch waited for the next poll.
+    controller.flow.expiresAt = Time.now().value() - 1;
+    var calls = counter.calls;
+    controller.poll();
+    Test.assertEqual(controller.flow.state, PairingState.EXPIRED);
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assertEqual(counter.calls, calls + 1);
+    controller.cancel();
+    return true;
+}
+
+(:test)
+function pairingControllerReportsRateLimiting(logger as Test.Logger) as Boolean {
+    var client = new FakeApiClient();
+    client.respondWith(429, {"error" => "Too many requests"});
+    var controller = new PairingController(client, null);
+    controller.start();
+    Test.assertEqual(controller.flow.state, PairingState.RATE_LIMITED);
+    controller.poll();
+    Test.assertEqual(client.paths.size(), 1);
+    controller.cancel();
     return true;
 }

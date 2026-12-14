@@ -1,0 +1,27 @@
+<strings>
+    <!-- Players, submitting and the offline queue (#100) -->
+    <string id="MenuSync">Sync ($1$)</string>
+    <string id="LineupTitle">Players</string>
+    <string id="LineupPartner">Partner</string>
+    <string id="LineupOpponent1">Opponent 1</string>
+    <string id="LineupOpponent2">Opponent 2</string>
+    <string id="LineupChoose">Choose</string>
+    <string id="LineupSave">Save match</string>
+    <string id="LineupIncomplete">Choose 3 players first</string>
+    <string id="PickerTitle">Choose player</string>
+    <string id="GuestName">Guest $1$</string>
+    <string id="SyncSaving">Saving...</string>
+    <string id="SyncSaved">Saved</string>
+    <string id="SyncWaiting">Saved on watch, will sync</string>
+    <string id="SyncUnlinked">Saved on watch. Link the watch to sync.</string>
+    <string id="SyncRefused">Not saved: $1$ Kept under Sync to fix or discard.</string>
+    <string id="SyncRefusedNoReason">Not saved: the server refused it. Kept under Sync to fix or discard.</string>
+    <string id="SyncNothing">Nothing to sync</string>
+    <string id="QueueTitle">Sync</string>
+    <string id="QueueSendNow">Send now</string>
+    <string id="QueueEntry">$1$ vs $2$</string>
+    <string id="QueueWaiting">Waiting</string>
+    <string id="QueueRefused">Refused</string>
+    <string id="SyncQueueFull">Sync queue full. Sync first.</string>
+    <string id="QueueChangePlayers">Change players</string>
+</strings>

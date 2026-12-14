@@ -103,6 +103,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
 | `public/app/` | Prebuilt Flutter web client served at `/app` |
 | `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, backup and restore |
+| `docs/GARMIN.md` | Watch app user guide (install, link, score, sync, troubleshooting), building the store package and the Connect IQ Store checklist |
 | `docs/agents/` | These reference files |
 | `garmin/` | Garmin Connect IQ watch app in Monkey C (see [Garmin watch app](#garmin-watch-app)) |
 
@@ -120,6 +121,7 @@ The watch app is a Garmin Connect IQ **watch app** written in Monkey C, kept in 
 | `garmin/resources/` | Strings (`resources/strings`), launcher icon, layouts, `properties.xml` and `settings.xml` (the `serverUrl` setting) |
 | `garmin/tests/` | Run No Evil unit tests (`(:test)` functions) |
 | `garmin/ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator (used by CI) |
+| `garmin/ci/package.sh` | Builds the store package (`.iq`) with a given developer key; used by `.github/workflows/garmin-release.yml`, which runs only when started by hand and takes the owner's key from the `CIQ_DEVELOPER_KEY_B64` secret |
 
 `garmin/README.md` explains how to build and sideload the app on a developer machine, how to set `serverUrl`, and where CI gets the SDK.
 

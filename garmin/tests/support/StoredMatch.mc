@@ -8,21 +8,27 @@ class StoredMatch {
 
     private var _match as Application.Storage.ValueType or Null;
     private var _ended as Application.Storage.ValueType or Null;
+    private var _key as Application.Storage.ValueType or Null;
 
     function initialize() {
         _match = Application.Storage.getValue("currentMatch");
         _ended = Application.Storage.getValue("currentMatchEnded");
+        _key = Application.Storage.getValue("currentMatchKey");
     }
 
     function restore() as Void {
         MatchStore.clear();
         var match = _match;
         var ended = _ended;
+        var key = _key;
         if (match != null) {
             Application.Storage.setValue("currentMatch", match);
         }
         if (ended != null) {
             Application.Storage.setValue("currentMatchEnded", ended);
+        }
+        if (key != null) {
+            Application.Storage.setValue("currentMatchKey", key);
         }
     }
 }

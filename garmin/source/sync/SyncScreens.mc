@@ -1,0 +1,57 @@
+import Toybox.Lang;
+import Toybox.WatchUi;
+
+// Opens the player and Sync screens and starts background syncs.
+module SyncScreens {
+
+    // An ApiClient for the configured server whose 401 handler shows Link
+    // watch (`onExit` is called when that screen closes), or null when no
+    // server is set.
+    function client(onExit as Method or Null) as ApiClient or Null {
+        var server = ServerConfig.serverUrl();
+        if (server == null) {
+            return null;
+        }
+        return new ApiClient(server, new LinkWatchScreen(onExit).method(:onUnauthorized));
+    }
+
+    // Save on the result screen: replaces the match screen with the Players
+    // screen for the match of `controller`. The match stays stored until
+    // the players are confirmed; back returns to the result screen.
+    function openLineupForMatch(controller as MatchController) as Void {
+        showLineup(controller.toQueued(), controller);
+    }
+
+    // Replaces the current screen with the Players screen of `entry`.
+    // `controller` is the match being saved, or null when correcting a
+    // queued match. Refreshes the cached player list meanwhile.
+    function showLineup(entry as QueuedMatch, controller as MatchController or Null) as Void {
+        var loader = new PlayerListLoader(client(null));
+        loader.start();
+        var menu = new LineupMenu(entry.lineup);
+        WatchUi.switchToView(menu, new LineupDelegate(menu, entry, controller, loader), WatchUi.SLIDE_LEFT);
+    }
+
+    // Replaces the current screen with the sync screen, which sends the
+    // queued matches and shows the outcome.
+    function showSync() as Void {
+        var view = new SyncView();
+        WatchUi.switchToView(view, new SyncDelegate(view), WatchUi.SLIDE_LEFT);
+    }
+
+    // Pushes the sync screen.
+    function openSync() as Void {
+        var view = new SyncView();
+        WatchUi.pushView(view, new SyncDelegate(view), WatchUi.SLIDE_LEFT);
+    }
+
+    // Sends the queued matches in the background when the app starts (on
+    // the main menu). `onChange` (the main menu's refresh) is called as the
+    // queue changes and when a Link watch screen opened by a 401 closes.
+    function syncInBackground(onChange as Method or Null) as Void {
+        if (MatchQueue.pendingKeys().size() == 0) {
+            return;
+        }
+        new MatchSync(client(onChange), onChange).start();
+    }
+}

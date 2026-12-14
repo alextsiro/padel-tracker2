@@ -7,20 +7,33 @@ import Toybox.Lang;
 class MatchController {
 
     var match as PadelMatch;
+    // The idempotency key sent with the match (see MatchKey), made once when
+    // the match starts and stored with it.
+    var key as String;
 
     // True once the user ended the match early with "End match".
     private var _ended as Boolean;
 
-    function initialize(padelMatch as PadelMatch, ended as Boolean) {
+    // When the match ended on this screen (match point or End match), in the
+    // milliseconds of the `now` passed in (System.getTimer() on the watch),
+    // or null when it is not over or was over when resumed.
+    private var _overAt as Number or Null;
+
+    function initialize(padelMatch as PadelMatch, ended as Boolean, matchKey as String) {
         match = padelMatch;
         _ended = ended;
+        key = matchKey;
+        _overAt = null;
     }
 
-    // Starts a new match with the chosen options and saves it, replacing any
-    // stored match.
+    // Starts a new match with the chosen options and saves it. Only here is a
+    // stored match replaced (the New match prompt asks first and leaves it
+    // in place until Start).
     static function start(setup as MatchSetup) as MatchController {
-        var controller = new MatchController(setup.newMatch(), false);
+        MatchStore.clear();
+        var controller = new MatchController(setup.newMatch(), false, MatchKey.generate());
         controller.save();
+        MatchStore.saveKey(controller.key);
         return controller;
     }
 
@@ -30,13 +43,27 @@ class MatchController {
         if (stored == null) {
             return null;
         }
-        return new MatchController(stored, MatchStore.isEnded());
+        var matchKey = MatchStore.key();
+        if (matchKey == null) {
+            // Stored by a version without keys.
+            var fresh = MatchKey.generate();
+            MatchStore.saveKey(fresh);
+            return new MatchController(stored, MatchStore.isEnded(), fresh);
+        }
+        return new MatchController(stored, MatchStore.isEnded(), matchKey);
+    }
+
+    // True when a match is stored, so starting a new one must ask before
+    // it is thrown away.
+    static function hasStoredMatch() as Boolean {
+        return MatchStore.hasMatch();
     }
 
     // Records a point for the team (MatchTeam.US or MatchTeam.THEM) and
-    // returns what it changed (a MatchEvent). Nothing changes once the match
-    // is over.
-    function pointFor(team as Number) as Number {
+    // returns what it changed (a MatchEvent). `now` is the time in
+    // milliseconds (System.getTimer() on the watch), kept when the point ends
+    // the match. Nothing changes once the match is over.
+    function pointFor(team as Number, now as Number) as Number {
         if (isOver()) {
             return MatchEvent.NONE;
         }
@@ -47,6 +74,7 @@ class MatchController {
         }
         save();
         if (match.isFinished()) {
+            _overAt = now;
             return MatchEvent.MATCH;
         }
         if (match.sets(0) + match.sets(1) != setsBefore) {
@@ -74,13 +102,14 @@ class MatchController {
         return true;
     }
 
-    // Ends the match early, keeping the score as it is. Returns false when
-    // the match is already over.
-    function endMatch() as Boolean {
+    // Ends the match early at `now` (milliseconds, as for pointFor), keeping
+    // the score as it is. Returns false when the match is already over.
+    function endMatch(now as Number) as Boolean {
         if (isOver()) {
             return false;
         }
         _ended = true;
+        _overAt = now;
         save();
         return true;
     }
@@ -90,8 +119,32 @@ class MatchController {
         MatchStore.clear();
     }
 
-    // Placeholder for "Save" on the result screen until the submit flow
-    // (#100) exists: the match is no longer kept on the watch.
+    // Leaves the match screen without changing the match: it stays stored
+    // and is offered again (resume prompt, or New match). Every change is
+    // already saved, so this only saves once more for safety; Leave is
+    // otherwise navigation.
+    function leave() as Void {
+        save();
+    }
+
+    // True when "Save" on the result screen may act at `now`
+    // (System.getTimer()): the match is over and it did not end in the last
+    // MatchTiming.RESULT_GUARD_MS.
+    function canFinish(now as Number) as Boolean {
+        if (!isOver()) {
+            return false;
+        }
+        var overAt = _overAt;
+        return overAt == null || now - overAt >= MatchTiming.RESULT_GUARD_MS;
+    }
+
+    // The match as a queued match to send, with no players picked yet.
+    function toQueued() as QueuedMatch {
+        return QueuedMatch.fromMatch(key, match);
+    }
+
+    // "Save" on the result screen is done: the match has been put in
+    // MatchQueue, so it is no longer kept as the current match.
     function finish() as Void {
         MatchStore.clear();
     }

@@ -211,7 +211,9 @@ function pairingFlowReportsRateLimitingForTheCode(logger as Test.Logger) as Bool
 function pairingFlowExpiresLocallyAfterExpiresIn(logger as Test.Logger) as Boolean {
     var flow = PairingFlowFixtures.waiting();
     var received = PairingFlowFixtures.codeTime();
-    Test.assertEqual(flow.expiresAt, received + 600);
+    var expiresAt = flow.expiresAt;
+    Test.assert(expiresAt != null);
+    Test.assertEqual(expiresAt as Number, received + 600);
     Test.assert(!flow.expireIfDue(received + 599));
     Test.assertEqual(flow.state, PairingState.WAITING);
     Test.assert(flow.tokenRequestBody() != null);

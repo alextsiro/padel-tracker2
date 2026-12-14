@@ -5,9 +5,9 @@ import Toybox.Lang;
 // POST requests to the `serverUrl` setting, adds the stored device token as
 // `Authorization: Bearer <token>`, and hands the callback an ApiResult.
 //
-// On a 401 it clears the stored token and the cached stats summary of that
-// account, and calls the `onUnauthorized` handler (screens pass one that
-// returns to the Link watch screen).
+// On a 401 it forgets the account (Session.forget(): the stored token and
+// the caches of that account) and calls the `onUnauthorized` handler
+// (screens pass one that returns to the Link watch screen).
 //
 // One request at a time per client: a new request replaces the callback of
 // one still in flight. A screen that closes calls cancel(), so a response
@@ -50,13 +50,20 @@ class ApiClient {
 
     // POST `body` as JSON to `path`. `callback` takes one ApiResult.
     function post(path as String, body as Dictionary, callback as Method) as Void {
+        postWithKey(path, body, null, callback);
+    }
+
+    // POST like post(), with `key` (when not null) as the Idempotency-Key
+    // header, so the server records a retried request only once.
+    function postWithKey(path as String, body as Dictionary, key as String or Null, callback as Method) as Void {
         _callback = callback;
+        var requestHeaders = keyedHeaders(TokenStore.token(), key);
         Communications.makeWebRequest(
             _baseUrl + path,
             body as Dictionary<Object, Object>,
             {
                 :method => Communications.HTTP_REQUEST_METHOD_POST,
-                :headers => headers(TokenStore.token(), true),
+                :headers => requestHeaders,
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
             method(:onResponse)
@@ -65,7 +72,7 @@ class ApiClient {
 
     // The screen using this client closed: drops the callback of a request
     // still in flight and the 401 handler, which point back at the screen.
-    // A later 401 still clears the token and the cached summary. Requests
+    // A later 401 still forgets the account (Session.forget()). Requests
     // sent after this get their callback, but a 401 no longer opens a screen.
     function cancel() as Void {
         _callback = null;
@@ -87,12 +94,21 @@ class ApiClient {
     function handleResponse(responseCode as Number, data as Object or Null) as ApiResult {
         var result = new ApiResult(responseCode, data);
         if (result.status == ApiStatus.UNAUTHORIZED) {
-            TokenStore.clear();
-            SummaryCache.clear();
+            Session.forget();
             var handler = _onUnauthorized;
             if (handler != null) {
                 handler.invoke();
             }
+        }
+        return result;
+    }
+
+    // Headers of a POST: those of headers(), plus `key` as Idempotency-Key
+    // when it is not null.
+    static function keyedHeaders(token as String or Null, key as String or Null) as Dictionary {
+        var result = headers(token, true);
+        if (key != null) {
+            result.put("Idempotency-Key", key);
         }
         return result;
     }

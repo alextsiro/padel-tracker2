@@ -1,6 +1,8 @@
 # Padel Tracker watch app (Garmin Connect IQ)
 
-A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (live scoring), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**.
+A Garmin Connect IQ **watch app** written in Monkey C. It talks to the Padel Tracker API with a bearer token. The main menu has **New match** (live scoring), **Leaderboard**, **My stats** and **Link watch**, which pairs the watch with an account; once paired the entry reads **Unlink**. **Sync (n)** follows while finished matches wait on the watch to be sent.
+
+The player guide (install, link, score, sync, troubleshooting) and the Connect IQ Store checklist are in [docs/GARMIN.md](../docs/GARMIN.md).
 
 Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-app), [TESTING.md](../docs/agents/TESTING.md#garmin-watch-app-tests). Target devices and the minimum API level: [INSTRUCTIONS.md](../docs/agents/INSTRUCTIONS.md#target-devices) (the list in `manifest.xml` must match it).
 
@@ -12,12 +14,14 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `monkey.jungle` | Build configuration (`source/` and `tests/` as source paths, `resources/`) |
 | `source/` | Monkey C classes, one per file. `ServerConfig` and `scoring/PadelMatch` (the scoring engine: points, games, sets, service, undo, save/restore) hold logic; `MainMenu`, `MainMenuDelegate` and `PlaceholderView` are UI |
 | `source/api/` | `ApiClient` (the only code that calls the server), `ApiResult`, `ApiStatus` (response code mapping) and `TokenStore` (token and username in `Application.Storage`) |
-| `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), and the thin `LinkWatchView`, `LinkWatchDelegate` and `LinkWatchScreen` |
-| `source/match/` | Live scoring: `MatchController` (points, undo, end, discard, resume), `MatchSetup` (new-match options), `MatchStore` (the match in `Application.Storage`), `ScoreFormat`, `MatchTeam` and `MatchEvent` hold logic; `MatchSetupMenu`, `MatchView`, `MatchDelegate`, `MatchMenu`, `ResumeMenu`, their delegates, `MatchScreens` and `MatchFeedback` (vibration) are UI |
+| `source/pairing/` | `PairingFlow`, `PairingState` and `PairingPaths` (the pairing state machine and its server paths), `PairingController` (requests and poll timer), `AccountUnlink` (forgets the account on the watch), and the thin `LinkWatchView`, `LinkWatchDelegate`, `LinkWatchScreen` and `UnlinkConfirmationDelegate` (the Unlink confirmation) |
+| `source/match/` | Live scoring: `MatchController` (points, undo, end, leave, discard, resume, the Save guard), `MatchSetup` (new-match options), `MatchStore` (the match in `Application.Storage`), `ScoreFormat`, `MatchTeam`, `MatchEvent` and `MatchTiming` hold logic; `MatchSetupMenu`, `MatchView`, `MatchDelegate`, `MatchMenu`, `ResumeMenu`, `NewMatchMenu`, their delegates, `MatchScreens` and `MatchFeedback` (vibration) are UI |
+| `source/sync/` | Submitting matches: `WatchPlayer` (a player to pick, parses `GET /api/watch/players`), `PlayerCache` (that list in `Application.Storage`), `Lineup` (partner and opponents), `QueuedMatch` and `MatchQueue` (the matches waiting to be sent), `MatchPayload` (the `POST /api/matches` body), `MatchKey` (idempotency keys), `MatchSync` (sends the queue), `PlayerListLoader`, `SyncFormat`, `SyncKeys` and `SyncState` hold logic; `LineupMenu`, `PlayerPickerMenu`, `SyncView`, `QueueMenu`, `QueueEntryMenu`, their delegates and `SyncScreens` are UI |
 | `source/stats/` | `WatchSummary` and `LeaderboardEntry` (parse `GET /api/watch/summary`), `SummaryCache` (last summary in `Application.Storage`), `SummaryFlow` and `StatsState` (screen states), `StatsFormat` (text and scroll helpers), `StatsController` (request and cache), the thin `StatsView`, `LeaderboardView`, `MyStatsView`, `StatsDelegate` and `StatsScreen`, and `StatsGlanceView` |
-| `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
+| `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance, `strings/sync.xml` those of saving and syncing matches, `strings/pairing.xml` those of linking and unlinking), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
 | `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
+| `ci/package.sh` | Builds the store package (`.iq`, release build for every device in the manifest) with a given developer key; used by the manual **Garmin release package** workflow (see [docs/GARMIN.md](../docs/GARMIN.md#building-the-store-package)) |
 
 ## Building on a developer machine
 
@@ -40,6 +44,8 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 5. Run the unit tests: build with `-t` added to the `monkeyc` command, then `monkeydo bin/PadelTracker.prg fenix7 -t`. The last line of the output is `PASSED` or `FAILED`.
 
 To build and test everything the way CI does: `ci/build-and-test.sh ~/garmin/developer_key.der fenix7` (needs `Xvfb`, or drop it and run with a real display).
+
+To build the `.iq` package for the Connect IQ Store: `ci/package.sh ~/garmin/developer_key.der` (writes `bin/PadelTracker.iq`). The store needs the owner's permanent key; see [docs/GARMIN.md](../docs/GARMIN.md#store-checklist).
 
 Build output goes to `bin/` and is git-ignored, like `*.prg` and `*.iq`.
 
@@ -69,10 +75,26 @@ On the score screen the top half is "Us" and the bottom half "Them": points in l
 | UP, or tap the top half | Point for Us | (nothing) |
 | DOWN, or tap the bottom half | Point for Them | (nothing; a tap saves) |
 | BACK | Undo the last point | Undo the last point (or End match) and return to scoring |
-| START | Match menu: Undo, End match, Discard | Save (placeholder: clears the match until the submit flow, #100) |
-| Long-press UP (MENU), or a long touch | Match menu | Match menu: Undo, Discard |
+| START | Match menu: Undo, End match, Leave, Discard | Save: choose the players and submit (see below) |
+| Long-press UP (MENU), or a long touch | Match menu | Match menu: Undo, Leave, Discard |
 
-Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). The match is saved with `MatchStore` after every change; when the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later).
+Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a point and longer for a game, set or match (unless vibration is off). For 1.5 seconds after the match ends (match point or End match) the result screen ignores Save, so a quick second tap after the match point does not save it (`MatchTiming.RESULT_GUARD_MS`).
+
+The match is saved with `MatchStore` after every change. **Leave** in the match menu returns to the main menu and keeps the match. When the app starts with a stored match it asks **Resume** or **Discard** (back keeps it for later). **New match** while a match is stored asks the same (**Resume** or **Discard, start new**) instead of overwriting it; back keeps it. After **Discard, start new** the stored match is replaced only when **Start** is pressed on the setup screen, so back there still keeps it.
+
+## Saving a match
+
+**Save** on the result screen opens **Players**: pick the **Partner**, **Opponent 1** and **Opponent 2**. The list is the one from `GET /api/watch/players` (up to 20, the players you play with most first), kept per account in `Application.Storage` (key `watchPlayers`) so it also works offline; the screen asks for a fresh list each time it opens. **Guest 1** to **Guest 3** follow for people who are not in the list: they are sent as names, and the server finds the player of that name or creates a guest. You are the linked user (sent by username); the others are sent by user id. A player picked twice moves to the new position. Back returns to the result screen with the match kept.
+
+**Save match** builds the `POST /api/matches` body (`team1_player1` you, `team1_player2` the partner, `team2_*` the opponents, `team1_sets` and `team2_sets` the sets each team won), puts the match in a queue in `Application.Storage` (key `matchQueue`) and sends it with its `Idempotency-Key`. The key (`MatchKey`, "w" and 32 hex digits) is made once when the match starts and stored with it (`currentMatchKey`), so every retry of a match sends the same key and the server records it once; a retry that finds it already recorded (`200`) counts as saved.
+
+- **Saved**: the server recorded it and it left the queue.
+- **Saved on watch, will sync**: no connection, a server error or no server set. It stays in the queue and is sent again when the app starts (on the main menu) and from **Sync (n)**. Without a linked account it says so; it is sent once the watch is linked.
+- **Not saved: <reason>**: the server refused it (a `4xx` other than `401`, `408` and `429`, for example two identical players). It stays under **Sync (n)**, marked with the reason, and is never sent again on its own: pick **Change players** (Save match sends it again) or **Discard**. Change players is offered only for refused matches: a waiting match may already be recorded with its answer lost, and resending it would keep the old players.
+
+The queue holds at most 25 matches (`SyncKeys.MAX_QUEUE`). When it is full, Save match says "Sync queue full. Sync first." and keeps the match on the watch (still stored, so it is offered again) until a sync makes room.
+
+A `401` while saving or loading players clears the token and opens **Link watch**, as on the stats screens. A `401` and **Unlink** (after its confirmation) both forget the cached player list; the queued matches are kept. **Sync (n)** lists the queued matches (`2-1 vs Cy, Guest 1`, Waiting or the refusal reason) with **Send now** on top.
 
 ## Linking the watch
 
@@ -81,6 +103,8 @@ Swipes are ignored, so a swipe cannot score. The watch vibrates briefly for a po
 `ApiClient` sends `Authorization: Bearer <token>` once paired and maps every response to success, unauthorized (`401`), no connection (negative Connect IQ codes) or server error. On a `401` it clears the stored token and the cached stats summary and calls its `onUnauthorized` handler; screens that call the API pass `LinkWatchScreen.onUnauthorized`, which shows the Link watch screen. A screen that closes calls `ApiClient.cancel()`, which drops the response callback and the `401` handler, so a late response cannot open Link watch over another screen (a late `401` still clears the token and the cache). **Unlink** asks "Unlink this watch?" first and, on yes, forgets the token on the watch only: a device token cannot revoke itself (`DELETE /api/devices/[id]` needs a web session), so the device stays listed for the user until they revoke it from a web session or it expires. The token is never logged or shown.
 
 If `serverUrl` is empty, the screen shows "Set the server in Garmin Connect".
+
+`Session.forget()` (`source/account/Session.mc`) is the one place that forgets the linked account on the watch; the `401` path of `ApiClient` and **Unlink** both call it. It deletes the token and username, the cached stats summary and the cached player list. It keeps the queued matches (unsent matches exist nowhere else) and the match being played, which belongs to no account. When a new cache that belongs to the account is added, clear it there.
 
 ## Leaderboard, My stats and the glance
 

@@ -6,8 +6,6 @@ This guide is for players and for whoever runs the server: what you need, how to
 
 Developer details (code layout, building, tests, CI) are in [garmin/README.md](../garmin/README.md).
 
-> **What the default branch does today.** This guide describes the app as it is on the default branch. One pull request that polishes linking is not merged yet: handling of the server's `slow_down` answer (#163). Where it will change what you see, the guide says so.
-
 ## Contents
 
 - [What you need](#what-you-need)
@@ -127,7 +125,7 @@ Linking gives the watch its own key to your account, so it can save matches and 
 
 The code is valid for 10 minutes. If it runs out, the watch shows **Code expired. Press start to try again.**; START gets a new code. The watch keeps track of the 10 minutes itself, so it shows this at its next check after the time is up even when it cannot reach the server. BACK leaves the Link watch screen and cancels the attempt.
 
-The watch asks the server every 5 seconds whether the code was approved. If three of those checks in a row fail (no connection, or a server error), it stops and shows **No connection. Press start to try again.** or **Server error. Press start to try again.**
+The watch asks the server every 5 seconds whether the code was approved. If the server says it is asking too often (for example when a slow phone link delivers two checks at once), the watch keeps waiting and asks 5 seconds less often for the rest of that attempt. If three of those checks in a row fail (no connection, or a server error), it stops and shows **No connection. Press start to try again.** or **Server error. Press start to try again.**
 
 If too many codes were requested from your network (more than 10 in 10 minutes), the watch shows **Too many attempts, try again later** instead of a code. It does not try again by itself; wait, then press START.
 
@@ -253,7 +251,7 @@ Select **Unlink** in the main menu. The watch asks **Unlink this watch?**; only 
 |---|---|---|
 | **Set the server in Garmin Connect** | No Server URL setting. | [Set the server URL](#setting-the-server-url). |
 | **No connection** (anywhere) | The watch could not reach the server: phone not nearby, Bluetooth off, Garmin Connect closed on the phone, no internet on the phone, or the server is not on HTTPS with a valid certificate. | Open Garmin Connect on the phone and check the watch shows as connected. Open `https://<your-server>/api/me` in the phone's browser: it must load without a certificate warning. Then press START to try again. |
-| **Server error** while linking | The server answered with an error. Until #163 is merged this also covers the watch checking for approval too fast. | Wait a minute and press START. If it persists, ask whoever runs the server to check its log and the reverse proxy setting in [DEPLOYMENT.md](DEPLOYMENT.md#reverse-proxy). |
+| **Server error** while linking | The server answered with an error. | Press START to try again. If it persists, ask whoever runs the server to check its log and the reverse proxy setting in [DEPLOYMENT.md](DEPLOYMENT.md#reverse-proxy). |
 | **Too many attempts, try again later** while linking | More than 10 codes were requested from one network in 10 minutes. | Wait 10 minutes and press START. |
 | **Code expired. Press start to try again.** | The code was not entered within 10 minutes, or was already used. | Press START for a new code and enter it promptly. |
 | The `/link` page says **Unknown or expired code** or **This code has already been used** | Typo, or the code ran out or was used. | Check the code on the watch (codes never contain 0, O, 1 or I); press START on the watch for a new one if needed. |

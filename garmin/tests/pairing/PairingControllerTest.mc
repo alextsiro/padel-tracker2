@@ -125,3 +125,17 @@ function pairingControllerReportsRateLimiting(logger as Test.Logger) as Boolean 
     controller.cancel();
     return true;
 }
+
+(:test)
+function pairingControllerKeepsPollingAfterSlowDown(logger as Test.Logger) as Boolean {
+    var client = new FakeApiClient();
+    client.respondWith(200, {"device_code" => "secret", "user_code" => "ABC234", "interval" => 5});
+    client.respondWith(400, {"error" => "slow_down"});
+    var controller = new PairingController(client, null);
+    controller.start();
+    controller.poll();
+    Test.assertEqual(controller.flow.state, PairingState.WAITING);
+    Test.assertEqual(controller.flow.pollDelayMs(), 10000);
+    controller.cancel();
+    return true;
+}

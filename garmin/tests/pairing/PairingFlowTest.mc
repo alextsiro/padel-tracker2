@@ -251,3 +251,37 @@ function pairingFlowDoesNotExpireOnceLinked(logger as Test.Logger) as Boolean {
     Test.assertEqual(flow.state, PairingState.LINKED);
     return true;
 }
+
+(:test)
+function pairingFlowSlowsDownWhenAsked(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    Test.assertEqual(flow.pollDelayMs(), 7000);
+    flow.onTokenResponse(new ApiResult(400, {"error" => "slow_down"}));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assert(flow.tokenRequestBody() != null);
+    Test.assertEqual(flow.intervalSeconds, 12);
+    Test.assertEqual(flow.pollDelayMs(), 12000);
+    // The longer interval stays for later polls, and each slow_down adds 5 s.
+    flow.onTokenResponse(new ApiResult(428, {"error" => "authorization_pending"}));
+    Test.assertEqual(flow.pollDelayMs(), 12000);
+    flow.onTokenResponse(new ApiResult(400, {"error" => "slow_down"}));
+    Test.assertEqual(flow.state, PairingState.WAITING);
+    Test.assertEqual(flow.pollDelayMs(), 17000);
+    // Starting again goes back to the default interval.
+    flow.start("https://padel.example.com");
+    Test.assertEqual(flow.pollDelayMs(), 5000);
+    return true;
+}
+
+(:test)
+function pairingFlowEndsOnAnotherBadRequest(logger as Test.Logger) as Boolean {
+    var flow = PairingFlowFixtures.waiting();
+    flow.onTokenResponse(new ApiResult(400, {"error" => "invalid_grant"}));
+    Test.assertEqual(flow.state, PairingState.ERROR);
+    Test.assert(flow.tokenRequestBody() == null);
+
+    var noBody = PairingFlowFixtures.waiting();
+    noBody.onTokenResponse(new ApiResult(400, null));
+    Test.assertEqual(noBody.state, PairingState.ERROR);
+    return true;
+}

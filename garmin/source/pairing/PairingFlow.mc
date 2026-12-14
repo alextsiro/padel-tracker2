@@ -14,6 +14,9 @@ class PairingFlow {
     // Consecutive failed polls (no connection or a 5xx) before giving up.
     const MAX_POLL_FAILURES = 3;
 
+    // Seconds added to the poll interval on each `slow_down` (RFC 8628 3.5).
+    const SLOW_DOWN_SECONDS = 5;
+
     var state as Number;
     var userCode as String or Null;
     var verificationPath as String;
@@ -137,6 +140,13 @@ class PairingFlow {
         _pollFailures = 0;
         if (result.code == 428) {
             // authorization_pending: keep polling.
+            return;
+        }
+        if (result.code == 400 && "slow_down".equals(result.stringField("error"))) {
+            // Two polls came too close together (a delayed phone link can
+            // bunch them): keep polling, and wait longer for the rest of
+            // this pairing.
+            intervalSeconds += SLOW_DOWN_SECONDS;
             return;
         }
         if (result.code == 410 || result.code == 404) {

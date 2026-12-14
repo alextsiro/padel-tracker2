@@ -27,4 +27,18 @@ class SummaryFixtures {
     static function summary() as WatchSummary {
         return WatchSummary.fromData(body()) as WatchSummary;
     }
+
+    // A full top 10 whose last row ("j", 5 points) has rank `lastRank`; the
+    // rows before it are ranked 1 to 9 with 30 down to 22 points.
+    static function fullTop(lastRank as Number, mineRank as Number, minePoints as Number) as WatchSummary {
+        var rows = [] as Array;
+        for (var i = 0; i < 9; i++) {
+            rows.add({"rank" => i + 1, "name" => "p" + i, "points" => 30 - i});
+        }
+        rows.add({"rank" => lastRank, "name" => "j", "points" => 5});
+        return WatchSummary.fromData({
+            "me" => {"rank" => mineRank, "played" => 3, "wins" => 1, "draws" => 2, "losses" => 0, "points" => minePoints},
+            "top" => rows
+        }) as WatchSummary;
+    }
 }

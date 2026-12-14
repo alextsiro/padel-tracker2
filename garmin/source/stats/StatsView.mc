@@ -38,7 +38,7 @@ class StatsView extends WatchUi.View {
         dc.clear();
         var flow = controller.flow;
         var summary = flow.summary;
-        if (summary == null || flow.state == StatsState.UNPAIRED) {
+        if (summary == null || !flow.showsSummary()) {
             drawMessage(dc, message(flow.state));
             return;
         }

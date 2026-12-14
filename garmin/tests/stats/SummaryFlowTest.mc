@@ -12,13 +12,15 @@ function summaryFlowPointsAnUnlinkedWatchToLinkWatch(logger as Test.Logger) as B
 }
 
 (:test)
-function summaryFlowShowsTheCacheWithoutAServer(logger as Test.Logger) as Boolean {
+function summaryFlowAsksForTheServerEvenWithACache(logger as Test.Logger) as Boolean {
     var flow = new SummaryFlow();
     var cached = SummaryFixtures.summary();
     cached.savedAt = 1000;
     Test.assert(!flow.start(null, true, cached));
     Test.assertEqual(flow.state, StatsState.NO_SERVER);
     Test.assert(flow.summary == cached);
+    // The screen shows the "set the server" message, not the cache.
+    Test.assert(!flow.showsSummary());
     Test.assertEqual(flow.ageSeconds(1600) as Number, 600);
     return true;
 }
@@ -99,5 +101,29 @@ function summaryFlowIgnoresAResponseAfterCancel(logger as Test.Logger) as Boolea
     flow.onResponse(new ApiResult(500, null), 10);
     flow.cancel();
     Test.assertEqual(flow.state, StatsState.ERROR);
+    return true;
+}
+
+(:test)
+function summaryFlowShowsTheSummaryOnlyWhenItCan(logger as Test.Logger) as Boolean {
+    var flow = new SummaryFlow();
+    Test.assert(!flow.showsSummary());
+    var cached = SummaryFixtures.summary();
+    cached.savedAt = 1000;
+    // Loading with a cache: the cache is shown.
+    Test.assert(flow.start("https://padel.example.com", true, cached));
+    Test.assert(flow.showsSummary());
+    // Offline with the cache.
+    flow.onResponse(new ApiResult(-104, null), 2000);
+    Test.assertEqual(flow.state, StatsState.OFFLINE);
+    Test.assert(flow.showsSummary());
+    // Loaded.
+    Test.assert(flow.start("https://padel.example.com", true, cached));
+    flow.onResponse(new ApiResult(200, SummaryFixtures.body()), 3000);
+    Test.assertEqual(flow.state, StatsState.LOADED);
+    Test.assert(flow.showsSummary());
+    // Unlinked.
+    flow.start("https://padel.example.com", false, cached);
+    Test.assert(!flow.showsSummary());
     return true;
 }

@@ -4,7 +4,7 @@ import type { Client } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { DELETE, PATCH } from '@/app/api/matches/[id]/route';
 import { signToken } from '@/lib/auth';
-import { legacyNameKey } from '@/lib/players';
+import { guestEmailFor, legacyNameKey } from '@/lib/players';
 import { recordMatch } from '@/lib/matches';
 import { computeLeaderboard } from '@/lib/stats';
 
@@ -264,5 +264,33 @@ describe('DELETE /api/matches/[id]', () => {
     const res = await del(String(matchId), { auth: null });
     expect(res.status).toBe(401);
     expect(await count('matches')).toBe(1);
+  });
+});
+
+// #179: editing in a guest whose address an older account holds gives a clear 400, not a 500.
+describe('PATCH /api/matches/[id] with a guest address that is already taken (#179)', () => {
+  it('returns 400 with a clear error and changes nothing', async () => {
+    await db.execute({
+      sql: `INSERT INTO users (username, username_key, email, password, is_guest) VALUES (?, ?, ?, 'hash', 0)`,
+      args: ['Old Squatter', 'old squatter', guestEmailFor('Guest 1', ids.Alex)],
+    });
+    const snapshot = async () => ({
+      users: Number((await db.execute('SELECT COUNT(*) AS n FROM users')).rows[0].n),
+      match: (await db.execute({ sql: 'SELECT * FROM matches WHERE id = ?', args: [matchId] })).rows[0],
+      links: (
+        await db.execute({
+          sql: 'SELECT user_id, team, position FROM match_players WHERE match_id = ? ORDER BY team, position',
+          args: [matchId],
+        })
+      ).rows,
+    });
+    const before = await snapshot();
+
+    const res = await patch(String(matchId), { body: editBody({ team2_player2: 'Guest 1' }) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'The guest name "Guest 1" is not available; choose another name',
+    });
+    expect(await snapshot()).toEqual(before);
   });
 });

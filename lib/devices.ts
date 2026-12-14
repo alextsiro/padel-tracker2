@@ -57,7 +57,8 @@ export function recordDeviceStatements(
  * belongs to the token's user and has not expired. Tokens issued before #109
  * carry no `jti` and are refused, so those watches have to pair again.
  * Records the request as last seen, but writes at most once per
- * LAST_SEEN_INTERVAL_MS so frequent requests cost one indexed read.
+ * LAST_SEEN_INTERVAL_MS so frequent requests cost one indexed read. A failing
+ * last-seen write is logged and does not refuse the device.
  */
 export async function isDeviceActive(db: Client, user: JWTPayload, now: number = Date.now()): Promise<boolean> {
   if (typeof user.jti !== 'string' || !user.jti) return false;
@@ -70,12 +71,18 @@ export async function isDeviceActive(db: Client, user: JWTPayload, now: number =
 
   const lastSeen = row.last_seen_at === null ? null : Number(row.last_seen_at);
   if (lastSeen === null || now - lastSeen >= LAST_SEEN_INTERVAL_MS) {
-    // Conditional, so of concurrent requests only one writes.
-    await db.execute({
-      sql: `UPDATE devices SET last_seen_at = ?
-            WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at <= ?)`,
-      args: [now, user.jti, now - LAST_SEEN_INTERVAL_MS],
-    });
+    // Conditional, so of concurrent requests only one writes. The write is
+    // bookkeeping: if it fails, log it (never the token) and let the
+    // request through, since the device was found active above (#133).
+    try {
+      await db.execute({
+        sql: `UPDATE devices SET last_seen_at = ?
+              WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at <= ?)`,
+        args: [now, user.jti, now - LAST_SEEN_INTERVAL_MS],
+      });
+    } catch (error) {
+      console.error('Could not record device last seen:', error);
+    }
   }
   return true;
 }

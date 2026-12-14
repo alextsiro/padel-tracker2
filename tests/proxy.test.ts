@@ -5,7 +5,7 @@ import { NextRequest } from 'next/server';
 import { config, proxy } from '../proxy';
 
 const SELF = 'http://localhost:3000';
-const ALLOWED = 'https://flutter.example';
+const ALLOWED = 'https://client.example';
 const DISALLOWED = 'https://evil.example';
 
 function request(method: string, origin?: string): NextRequest {
@@ -67,7 +67,7 @@ describe('proxy CORS', () => {
     expect(res.headers.get('vary')).toBe('Origin');
   });
 
-  it('allows the same origin (Flutter client at /app) even when ALLOWED_ORIGINS is unset', () => {
+  it('allows the same origin even when ALLOWED_ORIGINS is unset', () => {
     delete process.env.ALLOWED_ORIGINS;
     const res = proxy(request('POST', SELF));
     expect(res.headers.get('access-control-allow-origin')).toBe(SELF);

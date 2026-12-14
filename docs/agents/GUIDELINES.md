@@ -55,7 +55,6 @@ The watch app is a Garmin Connect IQ **watch app** written in Monkey C. It calls
 - Authentication and session handling (`lib/auth.ts`, `lib/middleware.ts`, `proxy.ts`), unless the issue is about them.
 - The coverage threshold in `vitest.config.mts`. It never goes below 70.
 - CI workflows in `.github/workflows/`, unless the issue is about them.
-- `public/app/`: a prebuilt Flutter web bundle. Never edit it by hand.
 - Dependencies: do not add, remove or upgrade packages beyond what the issue needs.
 - Never commit secrets, `.env*` files or database files (`data/*.db`).
 - Never commit Garmin developer keys or Connect IQ build output (`garmin/bin/`, `*.prg`, `*.iq`).

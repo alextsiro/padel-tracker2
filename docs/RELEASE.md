@@ -59,7 +59,7 @@ On https://padel-tracker-rang-rho.vercel.app, as in [Smoke test](DEPLOYMENT.md#6
 
 ## 5. Tag the release
 
-Versions follow `vX.Y.Z` ([semantic versioning](https://semver.org)): raise Z for fixes only, Y for new features, X for breaking changes (for example an API change the Garmin app or the Flutter client cannot handle). The first release is `v1.0.0`.
+Versions follow `vX.Y.Z` ([semantic versioning](https://semver.org)): raise Z for fixes only, Y for new features, X for breaking changes (for example an API change the Garmin app cannot handle). The first release is `v1.0.0`.
 
 ```bash
 git fetch origin

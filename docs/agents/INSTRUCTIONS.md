@@ -23,7 +23,7 @@ Environment variables (put them in `.env.local`, which is not committed; `.env.e
 | `TURSO_DATABASE_URL` | libSQL URL, `file:` path or Turso URL | `file:./data/padel.db` |
 | `TURSO_AUTH_TOKEN` | Turso token, only for a remote database | none |
 | `JWT_SECRET` | Signs session tokens. Required in production (at least 32 characters, e.g. `openssl rand -base64 48`) | random per-process secret outside production (sessions end on restart) |
-| `ALLOWED_ORIGINS` | Comma-separated origins allowed to call `/api/*` cross-origin (for example a Flutter client on another host). Each entry needs a scheme, e.g. `https://example.com`; entries without one are ignored. The app's own origin always works. | none (same-origin only) |
+| `ALLOWED_ORIGINS` | Comma-separated origins allowed to call `/api/*` cross-origin (for example a web client on another host). Each entry needs a scheme, e.g. `https://example.com`; entries without one are ignored. The app's own origin always works. | none (same-origin only) |
 | `TRUSTED_PROXY_HOPS` | How many reverse proxies in front of the app append to `X-Forwarded-For`; used to find the caller's IP for the pairing-code rate limit (see [Client IP and proxies](#client-ip-and-proxies)). A whole number >= 0; `0` trusts no proxy header | `1` |
 
 Production runs on Turso. Creating the database, setting these variables, importing an existing SQLite file, and backup and restore are described in [DEPLOYMENT.md](../DEPLOYMENT.md).
@@ -101,7 +101,6 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
 | `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
-| `public/app/` | Prebuilt Flutter web client served at `/app` |
 | `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, deploying on Vercel, backup and restore |
 | `docs/RELEASE.md` | Release checklist: quality gate, migrations, production variables, live smoke test, tagging |
 | `docs/GARMIN.md` | Watch app user guide (install, link, score, sync, troubleshooting), building the store package and the Connect IQ Store checklist |

@@ -6,6 +6,7 @@ import {
   APPROVE_RATE_LIMIT,
   CODE_RATE_LIMIT,
   PAIRING_MIN_POLL_GAP_MS,
+  SITE_CODE_RATE_LIMIT,
   USER_CODE_ALPHABET,
   approvePairing,
   collectDeviceToken,
@@ -143,15 +144,37 @@ describe('createPairing', () => {
     expect((await createPairing(db, ip(), NOW)).ok).toBe(true);
   });
 
-  it('does not share one bucket between callers whose IP is unknown, and warns once', async () => {
+  it('counts every IPv6 address of one /64 as one client', async () => {
+    for (let i = 0; i < CODE_RATE_LIMIT; i++) {
+      expect((await createPairing(db, `2001:db8:144:1::${(i + 1).toString(16)}`, NOW)).ok).toBe(true);
+    }
+    expect(await createPairing(db, '2001:db8:144:1:dead:beef:0:1', NOW)).toEqual({
+      ok: false,
+      retryAfter: expect.any(Number),
+    });
+    expect((await createPairing(db, '2001:db8:144:2::1', NOW)).ok).toBe(true);
+    const { rows } = await db.execute(`SELECT key, count FROM rate_limits WHERE key LIKE 'device-code:ip:2001:%'`);
+    expect(rows.map((r) => [r.key, Number(r.count)])).toEqual([
+      ['device-code:ip:2001:db8:144:1::/64', CODE_RATE_LIMIT + 1],
+      ['device-code:ip:2001:db8:144:2::/64', 1],
+    ]);
+  });
+
+  it('puts callers whose IP is unknown in one generous site-wide bucket, and warns once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (let i = 0; i < CODE_RATE_LIMIT + 5; i++) {
+    expect(SITE_CODE_RATE_LIMIT).toBeGreaterThan(CODE_RATE_LIMIT);
+    for (let i = 0; i < SITE_CODE_RATE_LIMIT; i++) {
       expect((await createPairing(db, null, NOW)).ok).toBe(true);
     }
+    expect(await createPairing(db, null, NOW)).toEqual({ ok: false, retryAfter: expect.any(Number) });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('TRUSTED_PROXY_HOPS');
-    const { rows } = await db.execute(`SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'device-code:%'`);
-    expect(Number(rows[0].n)).toBe(0);
+    const { rows } = await db.execute(`SELECT key, count FROM rate_limits WHERE key LIKE 'device-code:%'`);
+    expect(rows.map((r) => [r.key, Number(r.count)])).toEqual([['device-code:site', SITE_CODE_RATE_LIMIT + 1]]);
+    // The site-wide bucket does not hold back callers whose IP is known.
+    expect((await createPairing(db, ip(), NOW)).ok).toBe(true);
+    // A new window opens the site-wide bucket again.
+    expect((await createPairing(db, null, NOW + 10 * 60 * 1000)).ok).toBe(true);
   });
 
   it('deletes pairings that expired more than a day ago', async () => {

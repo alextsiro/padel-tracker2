@@ -67,6 +67,7 @@ Production runs on Turso. Creating the database, setting these variables, import
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript check |
 | `npm run db:migrate` | Apply pending schema migrations to the configured database (`TURSO_DATABASE_URL`) and list the applied versions. Like Next.js, it reads `.env.local` and `.env` (the `.env.development*` files too, or the `.env.production*` files instead when `NODE_ENV=production`); variables exported in the shell win. It prints the database URL it migrates, without credentials or query string. The app also applies them on its first database call, so this is only needed to migrate ahead of a deploy |
+| `npm run test:garmin` | Builds the Garmin watch app for every target device and runs its unit tests in the Connect IQ simulator, in Docker (`scripts/garmin-test.sh`; see [Building and testing](#building-and-testing)) |
 | `npm run test:e2e` | API end-to-end script against a built app (`npm run build` first). Starts `next start` on port 3456 (`E2E_PORT`) with a throwaway database (`E2E_DB_PATH`) and a random `JWT_SECRET` unless one is set; the server log goes to `$RUNNER_TEMP`, `$TMPDIR` or `/tmp` (`E2E_LOG_DIR`) |
 
 ## Database migrations
@@ -101,7 +102,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |
 | `proxy.ts`, `lib/cors.ts` | CORS headers for `/api/*`, limited to `ALLOWED_ORIGINS` and the app's own origin |
 | `tests/` | Vitest tests, mirroring the source layout |
-| `scripts/` | API end-to-end script (`e2e-api.sh`) and other ad-hoc scripts |
+| `scripts/` | API end-to-end script (`e2e-api.sh`), local Garmin build and test (`garmin-test.sh`) and other ad-hoc scripts |
 | `docs/DEPLOYMENT.md` | Production setup on Turso: database, variables, migrations, importing an SQLite file, deploying on Vercel, backup and restore |
 | `docs/RELEASE.md` | Release checklist: quality gate, migrations, production variables, live smoke test, tagging |
 | `docs/GARMIN.md` | Watch app user guide (install, link, score, sync, troubleshooting), building the store package and the Connect IQ Store checklist |
@@ -121,14 +122,22 @@ The watch app is a Garmin Connect IQ **watch app** written in Monkey C, kept in 
 | `garmin/source/` | Monkey C source, one class per file. Logic classes are kept apart from `WatchUi` views and delegates |
 | `garmin/resources/` | Strings (`resources/strings`), launcher icon, layouts, `properties.xml` and `settings.xml` (the `serverUrl` setting) |
 | `garmin/tests/` | Run No Evil unit tests (`(:test)` functions) |
-| `garmin/ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator (used by CI) |
+| `garmin/ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator (used by CI and by `npm run test:garmin`) |
 | `garmin/ci/package.sh` | Builds the store package (`.iq`) with a given developer key; used by `.github/workflows/garmin-release.yml`, which runs only when started by hand and takes the owner's key from the `CIQ_DEVELOPER_KEY_B64` secret |
 
 `garmin/README.md` explains how to build and sideload the app on a developer machine, how to set `serverUrl`, and where CI gets the SDK.
 
 ### Building and testing
 
-The Connect IQ SDK and simulator cannot be installed in the sprint environment, so agents cannot run `monkeyc` or the tests locally. Agents rely on the **Garmin watch app** CI job, which builds the app for every target device and runs the unit tests in the simulator. Push the branch, open the pull request and read that check's log. A pull request that touches `garmin/` is merged only when the **Garmin watch app** check is green; never merge it on the strength of a local review alone.
+Watch code is built and tested locally with one command:
+
+```bash
+npm run test:garmin
+```
+
+It runs `scripts/garmin-test.sh`, which needs Docker (the sprint environment has it): it starts `dockerd` when no daemon answers, generates a throwaway developer key in a temporary directory outside the repository (deleted at the end), pulls the Connect IQ image pinned in the script (the same digest as `CIQ_IMAGE` in `.github/workflows/ci.yml`; `tests/scripts/garmin-test.test.ts` fails when they differ) and runs `garmin/ci/build-and-test.sh` in it, exactly like the **Garmin watch app** CI job. The output has a `Build <device>: OK` line for every device in `garmin/manifest.xml` and ends with the test result, `PASSED (passed=..., failed=0, errors=0)`. The command exits non-zero when a build fails or a test fails or errors. Build output goes to `garmin/bin/`, which is git-ignored, so the working tree stays clean. Set `CIQ_TEST_DEVICE` to run the tests on another device than `fenix7`.
+
+A pull request that touches `garmin/` is merged only after `npm run test:garmin` passes locally on its branch; put the `Build` lines and the `PASSED` line in the pull request. The **Garmin watch app** CI job runs the same build and stays as a second check: when it runs, it must be green too.
 
 ### Target devices
 

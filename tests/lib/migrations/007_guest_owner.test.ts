@@ -52,10 +52,10 @@ afterEach(() => {
   db.close();
 });
 
-async function freshSchema(): Promise<string[]> {
+async function freshSchema(list = migrations): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), 'padel-007-fresh-'));
   const fresh = createClient({ url: `file:${join(dir, 'test.db')}` });
-  await runMigrations(fresh, migrations);
+  await runMigrations(fresh, list);
   const schema = await schemaSnapshot(fresh);
   fresh.close();
   return schema;
@@ -83,7 +83,7 @@ describe('migration 007: guest owner', () => {
   });
 
   it('keeps every user, link and device of a version 6 database, with no guest owner', async () => {
-    expect(await runMigrations(db, migrations)).toEqual([7]);
+    expect(await runMigrations(db, migrations)).toEqual(migrations.slice(6).map((m) => m.version));
     expect(await usersTable(db)).toEqual(
       USERS.map(([id, username, key, email, isGuest]) => ({
         id,
@@ -155,7 +155,7 @@ describe('migration 007: guest owner', () => {
       other.close();
     }
     expect(await usersTable(db)).toHaveLength(USERS.length);
-    expect(await schemaSnapshot(db)).toEqual(await freshSchema());
+    expect(await schemaSnapshot(db)).toEqual(await freshSchema(migrations.slice(0, 7)));
   });
 
   it('does not rebuild a table that another instance rebuilt after the check', async () => {

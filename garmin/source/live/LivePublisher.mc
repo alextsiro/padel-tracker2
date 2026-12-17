@@ -30,6 +30,12 @@ import Toybox.Lang;
 //   not forgotten: its answer is awaited (it sends nothing while closed),
 //   so an end() that follows (Save match) is sent only after it and the
 //   late publish cannot bring the live match back (#207).
+// - The final state of End match (#212) is never dropped: when it waits
+//   behind a request in flight, close() and end() keep it, it is sent when
+//   that request is answered (even with the screen closed, with the players
+//   read when it was kept, since MatchStore.clear() follows end()), and a
+//   waiting end() is sent only after it is answered: point, final state,
+//   end, one request at a time.
 // - No timers: requests happen only on score changes.
 class LivePublisher {
 
@@ -41,8 +47,11 @@ class LivePublisher {
     private var _inFlight as Boolean;
     // The match changed while a request was in flight; sent when it returns.
     private var _pending as PadelMatch or Null;
-    // Whether the pending match was ended with End match.
+    // Whether the pending match was ended with End match: then it is the
+    // final state, kept through close() and end().
     private var _pendingEndedEarly as Boolean;
+    // The players read when the pending match was kept.
+    private var _pendingPlayers as Lineup or Null;
     // end() was called: nothing more is published.
     private var _ended as Boolean;
     // end() waits for the request in flight before it is sent.
@@ -60,6 +69,7 @@ class LivePublisher {
         _inFlight = false;
         _pending = null;
         _pendingEndedEarly = false;
+        _pendingPlayers = null;
         _ended = false;
         _endWaiting = false;
         _stopped = false;
@@ -82,14 +92,15 @@ class LivePublisher {
         return publish(match, endedEarly);
     }
 
-    // The match screen closed without ending the match: drops what waits, so
-    // nothing is published until open(). A request still in flight keeps
+    // The match screen closed without ending the match: drops what waits
+    // (except a final state, see above), so nothing else is published until
+    // open(). A request still in flight keeps
     // its answer (which publishes nothing while closed), so end() and a
     // later publish wait for it: one request at a time, in order. With
     // nothing in flight the client is cancelled.
     function close() as Void {
         _open = false;
-        _pending = null;
+        dropPendingUnlessFinal();
         if (_inFlight) {
             return;
         }
@@ -115,6 +126,7 @@ class LivePublisher {
         if (_inFlight) {
             _pending = match;
             _pendingEndedEarly = endedEarly;
+            _pendingPlayers = players;
             return true;
         }
         send(body(_key, players, match, endedEarly));
@@ -129,7 +141,7 @@ class LivePublisher {
             return;
         }
         _ended = true;
-        _pending = null;
+        dropPendingUnlessFinal();
         if (_stopped || sendableLineup() == null) {
             release();
             return;
@@ -163,6 +175,19 @@ class LivePublisher {
             _stopped = true;
             _pending = null;
         }
+        var match = _pending;
+        var endedEarly = _pendingEndedEarly;
+        var players = _pendingPlayers;
+        _pending = null;
+        _pendingEndedEarly = false;
+        _pendingPlayers = null;
+        // The final state kept through close() or end(): sent now while the
+        // account is still linked; a waiting end() follows its answer.
+        if (match != null && endedEarly && (!_open || _ended) && players != null
+                && TokenStore.isPaired()) {
+            send(body(_key, players, match, true));
+            return;
+        }
         if (_endWaiting) {
             _endWaiting = false;
             // Whether to end was decided by end(); the lineup is gone by now
@@ -175,10 +200,8 @@ class LivePublisher {
             }
             return;
         }
-        var match = _pending;
-        _pending = null;
         if (match != null) {
-            publish(match, _pendingEndedEarly);
+            publish(match, endedEarly);
         }
     }
 
@@ -218,6 +241,14 @@ class LivePublisher {
                 "finished" => endedEarly || match.isFinished()
             }
         } as Dictionary;
+    }
+
+    // Drops the waiting state unless it is the final state of End match.
+    private function dropPendingUnlessFinal() as Void {
+        if (!_pendingEndedEarly) {
+            _pending = null;
+            _pendingPlayers = null;
+        }
     }
 
     // The complete lineup of the linked account when a server is set, or

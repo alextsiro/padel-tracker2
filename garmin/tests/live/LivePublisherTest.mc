@@ -665,9 +665,9 @@ function livePublisherBodyOfAMatchEndedEarly(logger as Test.Logger) as Boolean {
 }
 
 // The number of bodies sent to the live path with `finished` true.
-(:debug)
 // `paths` and `bodies` are those of a DeferredApiClient (a test-only class,
 // so not named here).
+(:debug)
 function livePublisherFinishedCount(paths as Array<String>, bodies as Array<Dictionary>) as Number {
     var count = 0;
     for (var i = 0; i < paths.size(); i++) {
@@ -858,6 +858,121 @@ function livePublisherControllerEndMatchSendsNothingWithAnIncompleteLineup(logge
     Test.assert(controller.endMatch(0));
     controller.discard();
     Test.assertEqual(client.paths.size(), 0);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match while a point is in flight, then Save: the final state is kept
+// through screenClosed() and finish(), and the order is point, final state,
+// end (#212 review).
+(:test)
+function livePublisherControllerEndMatchInFlightThenSaveKeepsTheFinalState(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.US, 0);
+    Test.assert(controller.endMatch(0));
+    // Save opens Players (the screen closes), then Save match ends it.
+    controller.screenClosed();
+    controller.finish();
+    Test.assert(!MatchStore.hasMatch());
+    Test.assertEqual(client.paths.size(), 2);
+    // The point is answered: the final state goes out.
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(LivePublishPaths.LIVE_PATH.equals(client.paths[2]));
+    Test.assert(livePublisherState(client.bodies[2])["finished"] as Boolean);
+    Test.assert(livePublisherPointsAre(client.bodies[2], "15", "0"));
+    Test.assert(controller.key.equals(client.bodies[2]["key"] as String));
+    // Then the end.
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 4);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[3]));
+    client.onResponse(200, {"ok" => true});
+    Test.assertEqual(client.paths.size(), 4);
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 1);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// The same with Discard: point, final state, end.
+(:test)
+function livePublisherControllerEndMatchInFlightThenDiscardKeepsTheFinalState(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.THEM, 0);
+    Test.assert(controller.endMatch(0));
+    controller.discard();
+    Test.assertEqual(client.paths.size(), 2);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(livePublisherState(client.bodies[2])["finished"] as Boolean);
+    Test.assert(livePublisherPointsAre(client.bodies[2], "0", "15"));
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 4);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[3]));
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// A 401 for the point in flight forgets the account: neither the kept final
+// state nor the end is sent.
+(:test)
+function livePublisherControllerKeptFinalStateIsDroppedOnA401(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.US, 0);
+    controller.endMatch(0);
+    controller.discard();
+    client.onResponse(401, null);
+    Test.assert(!TokenStore.isPaired());
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assert(!controller.live.isInFlight());
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// A final state kept while the screen is closed is replaced when the screen
+// opens again (back from Players) and is sent once.
+(:test)
+function livePublisherKeptFinalStateIsSentOnceAfterReopen(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    var publisher = new LivePublisher(client, livePublisherKey());
+    var match = new PadelMatch(3, true, 0);
+    publisher.open(match, false);
+    publisher.publish(match, true);
+    publisher.close();
+    Test.assert(publisher.open(match, true));
+    Test.assertEqual(client.paths.size(), 1);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assert(livePublisherState(client.bodies[1])["finished"] as Boolean);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 2);
     stored.restore();
     session.restore();
     return true;

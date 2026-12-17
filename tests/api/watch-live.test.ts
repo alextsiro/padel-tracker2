@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import type { Client } from '@libsql/client';
+import type { Client, InStatement } from '@libsql/client';
 import { freshDb } from '../helpers';
 import { POST as start } from '@/app/api/watch/live/route';
 import { POST as end } from '@/app/api/watch/live/end/route';
@@ -298,6 +298,38 @@ describe('POST /api/watch/live', () => {
     );
     expect(await liveRows('Alex', 'w-saved')).toHaveLength(0);
   });
+
+  it('still answers 409 and logs it when deleting the leftover live row fails (#205)', async () => {
+    await upsertLiveMatch(db, {
+      scorerId: ids.Alex,
+      clientKey: 'w-saved-fail',
+      players: { partner: { userId: ids.Bob }, opponent1: { userId: ids.Cara }, opponent2: { userId: ids.Dana } },
+      state: STATE,
+    });
+    await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, client_id)
+            VALUES ('Alex', 'Bob', 'Cara', 'Dana', 2, 0, ?, 'w-saved-fail')`,
+      args: [ids.Alex],
+    });
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const original = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation(async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('DELETE FROM live_matches WHERE scorer_id')) throw new Error('db down');
+      return original(stmt);
+    });
+    await expectError(
+      await start(await post('/api/watch/live', 'Alex', startBody({ key: 'w-saved-fail' }))),
+      409,
+      'Match already saved'
+    );
+    expect(error).toHaveBeenCalledWith('Failed to delete the live match of a saved match:', expect.any(Error));
+    expect(error).not.toHaveBeenCalledWith('Failed to save live match:', expect.anything());
+    vi.mocked(db.execute).mockRestore();
+    // The delete failed, so the leftover row is still there.
+    expect(await liveRows('Alex', 'w-saved-fail')).toHaveLength(1);
+  });
 });
 
 describe('POST /api/watch/live/end', () => {
@@ -381,6 +413,66 @@ describe('POST /api/matches ends the live match', () => {
     const res = await submitMatch(await post('/api/matches', 'Alex', matchBody(), { 'idempotency-key': 'w-final' }));
     expect(res.status).toBe(200);
     expect(await liveRows('Alex', 'w-final')).toHaveLength(0);
+  });
+
+  it('answers a retry with 200 and logs it when deleting the live row fails (#201)', async () => {
+    const first = await submitMatch(await post('/api/matches', 'Alex', matchBody(), { 'idempotency-key': 'w-retry-fail' }));
+    expect(first.status).toBe(201);
+    const { id } = await first.json();
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const original = db.execute.bind(db);
+    vi.spyOn(db, 'execute').mockImplementation(async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (sql.startsWith('DELETE FROM live_matches WHERE scorer_id')) throw new Error('db down');
+      return original(stmt);
+    });
+    const retry = await submitMatch(await post('/api/matches', 'Alex', matchBody(), { 'idempotency-key': 'w-retry-fail' }));
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).id).toBe(id);
+    expect(error).toHaveBeenCalledWith('Failed to delete the live match of a saved match:', expect.any(Error));
+  });
+
+  it('leaves no live row when the match is saved right before the live update writes (#201)', async () => {
+    await start(await post('/api/watch/live', 'Alex', startBody({ key: 'w-race' })));
+    expect(await liveRows('Alex', 'w-race')).toHaveLength(1);
+
+    // The final match is saved after the live update has passed its checks,
+    // just before it writes the live row. Before #201 the update checked for
+    // a saved match in an earlier step and re-created the row here.
+    const original = db.execute.bind(db);
+    let saved: Response | null = null;
+    vi.spyOn(db, 'execute').mockImplementation(async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      if (!saved && sql.startsWith('INSERT INTO live_matches')) {
+        saved = await submitMatch(await post('/api/matches', 'Alex', matchBody(), { 'idempotency-key': 'w-race' }));
+      }
+      return original(stmt);
+    });
+
+    const update = await start(await post('/api/watch/live', 'Alex', startBody({ key: 'w-race' })));
+    expect(saved).not.toBeNull();
+    expect(saved!.status).toBe(201);
+    await expectError(update, 409, 'Match already saved');
+    expect(await liveRows('Alex', 'w-race')).toHaveLength(0);
+  });
+
+  it('leaves no live row when the match is saved right after the live update writes', async () => {
+    const original = db.execute.bind(db);
+    let saved: Response | null = null;
+    vi.spyOn(db, 'execute').mockImplementation(async (stmt: InStatement) => {
+      const sql = typeof stmt === 'string' ? stmt : stmt.sql;
+      const res = await original(stmt);
+      if (!saved && sql.startsWith('INSERT INTO live_matches')) {
+        saved = await submitMatch(await post('/api/matches', 'Alex', matchBody(), { 'idempotency-key': 'w-race-after' }));
+      }
+      return res;
+    });
+
+    const update = await start(await post('/api/watch/live', 'Alex', startBody({ key: 'w-race-after' })));
+    expect(update.status).toBe(200);
+    expect(saved!.status).toBe(201);
+    expect(await liveRows('Alex', 'w-race-after')).toHaveLength(0);
   });
 
   it('leaves live matches alone for a match without a key', async () => {

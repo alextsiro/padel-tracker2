@@ -6,7 +6,7 @@ import {
   deleteLiveMatch,
   deleteStaleLiveMatches,
   MAX_LIVE_MATCH_KEY_LENGTH,
-  upsertLiveMatch,
+  upsertLiveMatchUnlessSaved,
   type LiveMatchPlayers,
   type LivePlayer,
 } from './live-matches';
@@ -221,7 +221,8 @@ function badRequest(error: string): NextResponse {
  * `key`. Body `{ key, players: { partner, opponent1, opponent2 }, state }`;
  * answers `{ id }` (200). A key under which the caller already saved a
  * match is refused with 409 (a late update after the match was submitted),
- * and its live row, if any, is removed.
+ * and its live row, if any, is removed (a failed delete is logged and the
+ * answer stays 409).
  */
 export async function startLiveMatch(req: NextRequest, user: JWTPayload): Promise<NextResponse> {
   const body = await readJson(req);
@@ -242,21 +243,25 @@ export async function startLiveMatch(req: NextRequest, user: JWTPayload): Promis
     const playerError = await checkLivePlayers(db, players.value, user.userId);
     if (playerError) return badRequest(playerError);
 
-    const saved = await db.execute({
-      sql: 'SELECT 1 FROM matches WHERE created_by = ? AND client_id = ? LIMIT 1',
-      args: [user.userId, key.value],
-    });
-    if (saved.rows.length > 0) {
-      await deleteLiveMatch(db, user.userId, key.value);
-      return NextResponse.json({ error: 'Match already saved' }, { status: 409 });
-    }
-
-    const id = await upsertLiveMatch(db, {
+    // One statement checks for a saved match with this key and upserts, so
+    // a concurrent match save cannot leave a live row behind (#201).
+    const id = await upsertLiveMatchUnlessSaved(db, {
       scorerId: user.userId,
       clientKey: key.value,
       players: players.value,
       state: state.value,
     });
+    if (id === null) {
+      // Nothing was written; remove a live row left from before #201. The
+      // match is saved, so a failed delete is logged and the watch still
+      // gets 409 and stops publishing (#205).
+      try {
+        await deleteLiveMatch(db, user.userId, key.value);
+      } catch (err) {
+        console.error('Failed to delete the live match of a saved match:', err);
+      }
+      return NextResponse.json({ error: 'Match already saved' }, { status: 409 });
+    }
     return NextResponse.json({ id });
   } catch (err) {
     console.error('Failed to save live match:', err);

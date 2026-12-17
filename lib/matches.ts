@@ -302,7 +302,9 @@ export async function submitMatch(
 
 /**
  * The answer for a retried submission. The live match with the same key is
- * deleted again, in case a late live update re-created it (#189).
+ * deleted again, in case one was left from before #201 (a live update can
+ * no longer re-create it once the match is saved). The match is saved, so a
+ * failed delete is logged and the retry still gets the match (#201).
  */
 async function alreadyRecorded(
   db: Client,
@@ -310,7 +312,11 @@ async function alreadyRecorded(
   createdBy: number,
   clientId: string
 ): Promise<SubmittedMatch> {
-  await deleteLiveMatch(db, createdBy, clientId);
+  try {
+    await deleteLiveMatch(db, createdBy, clientId);
+  } catch (err) {
+    console.error('Failed to delete the live match of a saved match:', err);
+  }
   return { match, created: false };
 }
 

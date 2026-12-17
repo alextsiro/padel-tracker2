@@ -427,6 +427,30 @@ function livePublisherEndWaitingIsDroppedOnA401(logger as Test.Logger) as Boolea
     return true;
 }
 
+// The watch is linked to another account while the end waits for the
+// publish in flight (#215): the end call is not sent under the new token,
+// the same rule as the kept final state of End match.
+(:test)
+function livePublisherEndWaitingIsDroppedForAnotherAccount(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    var publisher = new LivePublisher(client, livePublisherKey());
+    publisher.open(new PadelMatch(3, true, 0), false);
+    publisher.end();
+    MatchStore.clear();
+    publisher.close();
+    TokenStore.save("other-token", "bo");
+    client.onResponse(200, {"id" => 1});
+    Test.assert(TokenStore.isPaired());
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assert(!publisher.isInFlight());
+    stored.restore();
+    session.restore();
+    return true;
+}
+
 // The match screen closes (Leave, or Save opening Players): what waited is
 // dropped, the answer in flight sends nothing, and nothing is sent until it
 // opens again.

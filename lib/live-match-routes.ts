@@ -6,7 +6,7 @@ import {
   deleteLiveMatch,
   deleteStaleLiveMatches,
   MAX_LIVE_MATCH_KEY_LENGTH,
-  upsertLiveMatch,
+  upsertLiveMatchUnlessSaved,
   type LiveMatchPlayers,
   type LivePlayer,
 } from './live-matches';
@@ -242,21 +242,19 @@ export async function startLiveMatch(req: NextRequest, user: JWTPayload): Promis
     const playerError = await checkLivePlayers(db, players.value, user.userId);
     if (playerError) return badRequest(playerError);
 
-    const saved = await db.execute({
-      sql: 'SELECT 1 FROM matches WHERE created_by = ? AND client_id = ? LIMIT 1',
-      args: [user.userId, key.value],
-    });
-    if (saved.rows.length > 0) {
-      await deleteLiveMatch(db, user.userId, key.value);
-      return NextResponse.json({ error: 'Match already saved' }, { status: 409 });
-    }
-
-    const id = await upsertLiveMatch(db, {
+    // One statement checks for a saved match with this key and upserts, so
+    // a concurrent match save cannot leave a live row behind (#201).
+    const id = await upsertLiveMatchUnlessSaved(db, {
       scorerId: user.userId,
       clientKey: key.value,
       players: players.value,
       state: state.value,
     });
+    if (id === null) {
+      // Nothing was written; remove a live row left from before #201.
+      await deleteLiveMatch(db, user.userId, key.value);
+      return NextResponse.json({ error: 'Match already saved' }, { status: 409 });
+    }
     return NextResponse.json({ id });
   } catch (err) {
     console.error('Failed to save live match:', err);

@@ -38,3 +38,17 @@ function lineupSurvivesStorage(logger as Test.Logger) as Boolean {
     Test.assert(!Lineup.fromData("garbage").isComplete());
     return true;
 }
+
+// #191: the Players entry of New match setup shows how many are chosen.
+(:test)
+function lineupCountsTheChosenPlayers(logger as Test.Logger) as Boolean {
+    var lineup = new Lineup();
+    Test.assertEqual(lineup.count(), 0);
+    lineup.choose(SyncKeys.OPPONENT_2, new WatchPlayer(3, "Cy"));
+    Test.assertEqual(lineup.count(), 1);
+    // Moving a player does not count them twice.
+    lineup.choose(SyncKeys.PARTNER, new WatchPlayer(3, "Cy"));
+    Test.assertEqual(lineup.count(), 1);
+    Test.assertEqual(SyncFixtures.lineup().count(), 3);
+    return true;
+}

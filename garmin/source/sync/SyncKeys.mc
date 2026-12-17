@@ -12,6 +12,9 @@ module SyncKeys {
     // Application.Storage key set once MatchQueue.bindLegacyMatches() ran
     // (#167), so it runs only on the first start after the update.
     const LEGACY_BOUND_KEY = "queueAccountsBound";
+    // Application.Storage key of the players chosen at New match setup for
+    // the current match (MatchStore.lineup(), #191).
+    const LINEUP_KEY = "currentMatchLineup";
 
     // Status of a queued match: waiting to be sent, or refused by the server
     // (kept for correction or discard, never retried on its own).

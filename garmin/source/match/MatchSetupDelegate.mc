@@ -2,8 +2,10 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 // Input on the New match screen: selecting an option switches its value,
-// Start begins the match. Back returns to the main menu. While a match is
-// stored the screen opens only after "Discard, start new"
+// Players opens the Players screen, Start begins the match (on a linked
+// watch only once all three players are chosen; until then it opens
+// Players, see MatchSetup.canStart()). Back returns to the main menu.
+// While a match is stored the screen opens only after "Discard, start new"
 // (MatchScreens.openNewMatch asks first); Start then replaces that match.
 class MatchSetupDelegate extends WatchUi.Menu2InputDelegate {
 
@@ -18,8 +20,12 @@ class MatchSetupDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id == :start) {
+        if (id == :start && _setup.canStart()) {
             MatchScreens.replaceWith(MatchController.start(_setup));
+            return;
+        }
+        if (id == :start || id == :players) {
+            MatchScreens.showPlayers(_setup);
             return;
         }
         if (id == :decidingPoint) {

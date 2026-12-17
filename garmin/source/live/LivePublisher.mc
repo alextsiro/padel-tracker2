@@ -37,7 +37,8 @@ import Toybox.Lang;
 //   screen closed, with the players read when it was kept, since
 //   MatchStore.clear() follows end()), and a waiting end() is sent only
 //   after it is answered: point, final state, end, one request at a time.
-//   It is sent only for the account it was kept under (same token). Leave
+//   It is sent only for the account it was kept under (same token), and
+//   so is a waiting end(): both are dropped when the token changed. Leave
 //   (close()) drops it: the match may then be replaced and its live match
 //   ended through another publisher, and a late final state would bring it
 //   back; resuming publishes it again (open()).
@@ -63,6 +64,8 @@ class LivePublisher {
     private var _ended as Boolean;
     // end() waits for the request in flight before it is sent.
     private var _endWaiting as Boolean;
+    // The token stored when the waiting end was queued.
+    private var _endToken as String or Null;
     // The server answered 409: the match is already saved.
     private var _stopped as Boolean;
 
@@ -80,6 +83,7 @@ class LivePublisher {
         _pendingToken = null;
         _ended = false;
         _endWaiting = false;
+        _endToken = null;
         _stopped = false;
     }
 
@@ -165,6 +169,7 @@ class LivePublisher {
         }
         if (_inFlight) {
             _endWaiting = true;
+            _endToken = TokenStore.token();
             return;
         }
         sendEnd();
@@ -210,11 +215,15 @@ class LivePublisher {
             return;
         }
         if (_endWaiting) {
+            var endToken = _endToken;
             _endWaiting = false;
+            _endToken = null;
             // Whether to end was decided by end(); the lineup is gone by now
-            // (MatchStore.clear() follows end()). Only a 409 or a 401 (the
-            // account was forgotten) cancels it.
-            if (_stopped || !TokenStore.isPaired()) {
+            // (MatchStore.clear() follows end()). A 409, a 401 (the account
+            // was forgotten) or another account linked since end() (a new
+            // token) cancels it, the same rule as the kept final state.
+            if (_stopped || !TokenStore.isPaired() || current == null
+                    || !current.equals(endToken)) {
                 release();
             } else {
                 sendEnd();

@@ -803,6 +803,26 @@ bearer "$ANA_WATCH" GET /api/watch/live
 [ "$BODY" = '{"matches":[]}' ] || fail "a late update re-created the live match; body: $BODY"
 ok
 
+STEP='POST /api/watch/live with the key of an already saved match answers 409 and lists nothing (#205)'
+# The match is saved first, with no live row; the atomic upsert must refuse
+# to create one for that key.
+SAVED_KEY='e2e-live-0003'
+FINAL="$(curl -s -w '\n%{http_code}' --max-time 15 -X POST -H "Authorization: Bearer $LINK_DEVICE_TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $SAVED_KEY" \
+  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$ANA_ID},\"team2_player1\":{\"userId\":$EVE_ID},\"team2_player2\":\"Gus\",\"team1_sets\":2,\"team2_sets\":1}" \
+  "$BASE/api/matches")" || fail 'POST /api/matches: no response from server'
+STATUS="${FINAL##*$'\n'}"
+BODY="${FINAL%$'\n'*}"
+expect_status 201
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live \
+  "{\"key\":\"$SAVED_KEY\",\"players\":$LIVE_PLAYERS,\"state\":$(live_state '["30","15"]' '[2,1]' '[0,0]' 1)}"
+expect_status 409
+[ "$BODY" = '{"error":"Match already saved"}' ] || fail "unexpected 409 body; body: $BODY"
+bearer "$ANA_WATCH" GET /api/watch/live
+expect_status 200
+[ "$BODY" = '{"matches":[]}' ] || fail "the refused update created a live match; body: $BODY"
+ok
+
 STEP='pairing code limit keys on the right-most X-Forwarded-For entry, not a forged left-most one'
 # TRUSTED_PROXY_HOPS=1: the entry a proxy would append is the key.
 # Ten codes with ten different forged left-most entries use up 192.0.2.80's limit.

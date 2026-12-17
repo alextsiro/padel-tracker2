@@ -11,6 +11,11 @@ class MainMenu extends WatchUi.Menu2 {
     private var _hasSync as Boolean;
     // The Live match entry shown, or null.
     private var _live as LiveMatchEntry or Null;
+    // Position of the entry with the focus, as far as the menu knows:
+    // Menu2 cannot tell, so it is the first entry until an entry is selected
+    // (noteSelected()), and it follows Live match coming or going. Scrolling
+    // without selecting is not seen.
+    private var _focus as Number;
 
     // Sends queued matches while the menu shows (SyncScreens.syncInBackground).
     // Cancelled when an entry is selected and in onHide().
@@ -25,6 +30,7 @@ class MainMenu extends WatchUi.Menu2 {
         Menu2.initialize({:title => Rez.Strings.MenuTitle});
         _hasSync = false;
         _live = null;
+        _focus = 0;
         background = new BackgroundSync();
         live = new LiveMatchLoader();
         addFixedItems();
@@ -61,6 +67,18 @@ class MainMenu extends WatchUi.Menu2 {
         refreshSync();
     }
 
+    // An entry was selected (MainMenuDelegate.onSelect()): it has the focus
+    // when the menu shows again.
+    function noteSelected(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id != null) {
+            var index = findItemById(id);
+            if (index >= 0) {
+                _focus = index;
+            }
+        }
+    }
+
     // Asks for the live matches. A 401 forgets the account (ApiClient) and
     // refreshes the menu, which then shows Link watch; it opens no screen,
     // since the background sync's client already does that.
@@ -80,6 +98,7 @@ class MainMenu extends WatchUi.Menu2 {
             if (shown != null) {
                 deleteItem(MenuLayout.LIVE_INDEX);
                 _live = null;
+                keepFocus(true, false);
             }
             return;
         }
@@ -88,16 +107,27 @@ class MainMenu extends WatchUi.Menu2 {
             updateItem(liveItem(entry), MenuLayout.LIVE_INDEX);
             return;
         }
-        // Menu2 can only append: put Live match first by adding the other
-        // entries again after it.
-        for (var i = MenuLayout.size(false, _hasSync) - 1; i >= 0; i--) {
-            deleteItem(i);
-        }
-        _hasSync = false;
-        _live = entry;
+        // Menu2 can only append: add Live match and the other entries after
+        // the old ones, then delete the old ones, so the menu is never empty.
+        var old = MenuLayout.size(false, _hasSync);
         addItem(liveItem(entry));
         addFixedItems();
-        refreshSync();
+        var count = MatchQueue.count();
+        if (_hasSync && count > 0) {
+            addItem(syncItem(count));
+        }
+        for (var i = 0; i < old; i++) {
+            deleteItem(0);
+        }
+        _hasSync = _hasSync && count > 0;
+        _live = entry;
+        keepFocus(false, true);
+    }
+
+    // Live match came or went: puts the focus back on the entry that had it.
+    private function keepFocus(hadLive as Boolean, hasLive as Boolean) as Void {
+        _focus = MenuLayout.moveFocus(_focus, hadLive, hasLive);
+        setFocus(_focus);
     }
 
     private function refreshSync() as Void {
@@ -110,14 +140,18 @@ class MainMenu extends WatchUi.Menu2 {
             }
             return;
         }
-        var label = Lang.format(WatchUi.loadResource(Rez.Strings.MenuSync) as String, [count]);
-        var item = new WatchUi.MenuItem(label, null, :sync, null);
+        var item = syncItem(count);
         if (_hasSync) {
             updateItem(item, index);
         } else {
             addItem(item);
             _hasSync = true;
         }
+    }
+
+    private function syncItem(count as Number) as WatchUi.MenuItem {
+        var label = Lang.format(WatchUi.loadResource(Rez.Strings.MenuSync) as String, [count]);
+        return new WatchUi.MenuItem(label, null, :sync, null);
     }
 
     private function addFixedItems() as Void {

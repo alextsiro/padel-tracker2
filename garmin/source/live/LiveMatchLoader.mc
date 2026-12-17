@@ -18,12 +18,16 @@ class LiveMatchLoader {
     // not kept.
     private var _token as String or Null;
     private var _entry as LiveMatchEntry or Null;
+    // The token of the link `_entry` was read for: once another token (or
+    // none) is stored, the entry is not shown, even before a new answer.
+    private var _entryToken as String or Null;
 
     function initialize() {
         _client = null;
         _onChange = null;
         _token = null;
         _entry = null;
+        _entryToken = null;
     }
 
     // Cancels a request still in flight, then asks for the live matches
@@ -36,6 +40,7 @@ class LiveMatchLoader {
         var token = TokenStore.token();
         if (client == null || token == null) {
             _entry = null;
+            _entryToken = null;
             return false;
         }
         _client = client;
@@ -61,10 +66,14 @@ class LiveMatchLoader {
         }
     }
 
-    // The newest live match to show, or null. Always null while the watch
-    // is not linked.
+    // The newest live match to show, or null. Null while the watch is not
+    // linked, and once it was linked again (another token, even for the same
+    // account, for example after a 401 elsewhere) until a new answer for
+    // that link arrives.
     function entry() as LiveMatchEntry or Null {
-        if (!TokenStore.isPaired()) {
+        var token = _entryToken;
+        var current = TokenStore.token();
+        if (token == null || current == null || !current.equals(token)) {
             return null;
         }
         return _entry;
@@ -76,12 +85,14 @@ class LiveMatchLoader {
         var onChange = _onChange;
         _onChange = null;
         _entry = null;
+        _entryToken = null;
         var token = _token;
         var current = TokenStore.token();
         if (result.status == ApiStatus.SUCCESS && token != null && current != null && current.equals(token)) {
             var list = LiveMatchList.fromData(result.data);
             if (list != null) {
                 _entry = list.newest();
+                _entryToken = token;
             }
         }
         if (onChange != null) {

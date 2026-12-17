@@ -25,6 +25,7 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     // opens over the native menu (#172), then opens the entry's screen
     // (openEntry).
     function onSelect(item as WatchUi.MenuItem) as Void {
+        _menu.noteSelected(item);
         _menu.live.cancel();
         _menu.background.cancelThenOpen(method(:openEntry), item.getId());
     }

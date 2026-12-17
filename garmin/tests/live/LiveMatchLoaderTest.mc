@@ -247,3 +247,58 @@ function menuLayoutMovesEntriesDownWhileLiveMatchShows(logger as Test.Logger) as
     Test.assertEqual(MenuLayout.size(true, true), 6);
     return true;
 }
+
+(:test)
+function liveMatchLoaderHidesTheEntryAfterRelinkingUntilTheNewAnswer(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
+    var match = new StoredMatch();
+    TokenStore.save("token-a", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, null));
+    Test.assert(loader.entry() != null);
+    // A 401 on another request (a stats screen) forgets account A...
+    var other = new DeferredApiClient(null);
+    other.get("/api/watch/summary", new ResultCounter().method(:onResult));
+    other.onResponse(401, {"error" => "Unauthorized"});
+    Test.assert(!TokenStore.isPaired());
+    // ...and the watch is linked again, as B or as A with a new token.
+    TokenStore.save("token-b", "bob");
+    Test.assert(loader.entry() == null);
+    TokenStore.save("token-a2", "ana");
+    Test.assert(loader.entry() == null);
+    // The menu shows: A's entry stays hidden while the new request is out.
+    var deferred = new DeferredApiClient(null);
+    Test.assert(loader.start(deferred, null));
+    Test.assert(loader.entry() == null);
+    deferred.onResponse(200, {"matches" => [{"id" => 11, "scorer" => "Cy"}]});
+    Test.assertEqual((loader.entry() as LiveMatchEntry).id, 11);
+    match.restore();
+    summary.restore();
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function menuLayoutKeepsTheFocusedEntryWhenLiveMatchComesOrGoes(logger as Test.Logger) as Boolean {
+    // Live match appears: New match (0) is now at 1, Sync (4) at 5.
+    Test.assertEqual(MenuLayout.moveFocus(0, false, true), 1);
+    Test.assertEqual(MenuLayout.moveFocus(MenuLayout.accountIndex(false), false, true), MenuLayout.accountIndex(true));
+    Test.assertEqual(MenuLayout.moveFocus(MenuLayout.syncIndex(false), false, true), MenuLayout.syncIndex(true));
+    // Live match goes away: every entry moves up by one.
+    Test.assertEqual(MenuLayout.moveFocus(1, true, false), 0);
+    Test.assertEqual(MenuLayout.moveFocus(MenuLayout.accountIndex(true), true, false), MenuLayout.accountIndex(false));
+    // Live match had the focus: the first entry gets it.
+    Test.assertEqual(MenuLayout.moveFocus(MenuLayout.LIVE_INDEX, true, false), 0);
+    // No change: the focus stays.
+    Test.assertEqual(MenuLayout.moveFocus(2, true, true), 2);
+    Test.assertEqual(MenuLayout.moveFocus(2, false, false), 2);
+    // Unknown focus counts as the first entry.
+    Test.assertEqual(MenuLayout.moveFocus(-1, false, true), 1);
+    Test.assertEqual(MenuLayout.moveFocus(-1, true, false), 0);
+    return true;
+}

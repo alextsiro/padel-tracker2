@@ -28,6 +28,22 @@ module MenuLayout {
         return SYNC_INDEX + offset(hasLive);
     }
 
+    // Where the focus goes when Live match appears or goes away, so the
+    // entry that had it keeps it: `focus` is its position before, `hadLive`
+    // and `hasLive` tell whether Live match was shown before and after. When
+    // Live match itself had the focus and goes away, the new first entry
+    // gets it. A negative `focus` (unknown) counts as the first entry.
+    function moveFocus(focus as Number, hadLive as Boolean, hasLive as Boolean) as Number {
+        var index = focus < 0 ? 0 : focus;
+        if (hadLive == hasLive) {
+            return index;
+        }
+        if (hasLive) {
+            return index + 1;
+        }
+        return index > 0 ? index - 1 : 0;
+    }
+
     // How many entries the menu has.
     function size(hasLive as Boolean, hasSync as Boolean) as Number {
         return syncIndex(hasLive) + (hasSync ? 1 : 0);

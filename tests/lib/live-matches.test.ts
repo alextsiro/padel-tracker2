@@ -12,6 +12,7 @@ import {
   getLiveMatchForPlayer,
   listLiveMatchesForPlayer,
   upsertLiveMatch,
+  upsertLiveMatchUnlessSaved,
   type LiveMatchPlayers,
 } from '@/lib/live-matches';
 
@@ -350,5 +351,65 @@ describe('deleteStaleLiveMatches', () => {
     await save('new');
     expect(await deleteStaleLiveMatches(db)).toBe(1);
     expect(await count()).toBe(1);
+  });
+});
+
+describe('upsertLiveMatchUnlessSaved', () => {
+  async function saveMatch(createdBy: number, key: string) {
+    await db.execute({
+      sql: `INSERT INTO matches (team1_player1, team1_player2, team2_player1, team2_player2, team1_sets, team2_sets, created_by, client_id)
+            VALUES ('Alex', 'Bob', 'Cara', 'Guest Zed', 2, 0, ?, ?)`,
+      args: [createdBy, key],
+    });
+  }
+
+  it('inserts and then updates like upsertLiveMatch while no match with the key is saved', async () => {
+    const id = await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u1', players: alexPlayers(), state: STATE }, NOW);
+    expect(id).not.toBeNull();
+    const next = { ...STATE, points: ['30', '0'] };
+    expect(
+      await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u1', players: alexPlayers(), state: next }, NOW + MINUTE)
+    ).toBe(id);
+    const { rows } = await db.execute({ sql: 'SELECT state, created_at, updated_at FROM live_matches WHERE id = ?', args: [id] });
+    expect(JSON.parse(String(rows[0].state))).toEqual(next);
+    expect([Number(rows[0].created_at), Number(rows[0].updated_at)]).toEqual([NOW, NOW + MINUTE]);
+  });
+
+  it('writes nothing and returns null once the scorer saved a match with the key', async () => {
+    await upsertLiveMatch(db, { scorerId: alex, clientKey: 'u-saved', players: alexPlayers(), state: STATE }, NOW);
+    await saveMatch(alex, 'u-saved');
+    const next = { ...STATE, points: ['40', '0'] };
+    expect(
+      await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u-saved', players: alexPlayers(), state: next }, NOW + MINUTE)
+    ).toBeNull();
+    // The existing row is not updated either.
+    const { rows } = await db.execute({ sql: `SELECT state, updated_at FROM live_matches WHERE client_key = 'u-saved'` });
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(String(rows[0].state))).toEqual(STATE);
+    expect(Number(rows[0].updated_at)).toBe(NOW);
+
+    expect(
+      await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u-saved-new', players: alexPlayers(), state: STATE }, NOW)
+    ).not.toBeNull();
+    await saveMatch(alex, 'u-saved-new');
+    await deleteLiveMatch(db, alex, 'u-saved-new');
+    expect(
+      await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u-saved-new', players: alexPlayers(), state: STATE }, NOW)
+    ).toBeNull();
+    expect(await count()).toBe(1);
+  });
+
+  it('ignores a match another user saved with the same key', async () => {
+    await saveMatch(dana, 'u-other');
+    expect(
+      await upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: 'u-other', players: alexPlayers(), state: STATE }, NOW)
+    ).not.toBeNull();
+    expect(await count()).toBe(1);
+  });
+
+  it('validates the key like upsertLiveMatch', async () => {
+    await expect(
+      upsertLiveMatchUnlessSaved(db, { scorerId: alex, clientKey: '', players: alexPlayers(), state: STATE }, NOW)
+    ).rejects.toThrow(RangeError);
   });
 });

@@ -21,7 +21,7 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 | `source/stats/` | `WatchSummary` and `LeaderboardEntry` (parse `GET /api/watch/summary`), `SummaryCache` (last summary in `Application.Storage`), `SummaryFlow` and `StatsState` (screen states), `StatsFormat` (text and scroll helpers), `StatsController` (request and cache), the thin `StatsView`, `LeaderboardView`, `MyStatsView`, `StatsDelegate` and `StatsScreen`, and `StatsGlanceView` |
 | `resources/` | Strings (`strings/stats.xml` holds those of the stats screens and the glance, `strings/sync.xml` those of saving and syncing matches, `strings/pairing.xml` those of linking and unlinking), launcher icon, `settings/properties.xml` and `settings/settings.xml` (the `serverUrl` setting) |
 | `tests/` | Run No Evil unit tests (`(:test)` functions); `tests/support/` holds test-only helpers such as `FakeApiClient` |
-| `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI |
+| `ci/build-and-test.sh` | Builds for every device in the manifest and runs the tests in the simulator; used by CI and by `npm run test:garmin` (`scripts/garmin-test.sh`) |
 | `ci/package.sh` | Builds the store package (`.iq`, release build for every device in the manifest) with a given developer key; used by the manual **Garmin release package** workflow (see [docs/GARMIN.md](../docs/GARMIN.md#building-the-store-package)) |
 
 ## Building on a developer machine
@@ -45,6 +45,8 @@ Code and test rules: [GUIDELINES.md](../docs/agents/GUIDELINES.md#garmin-watch-a
 5. Run the unit tests: build with `-t` added to the `monkeyc` command, then `monkeydo bin/PadelTracker.prg fenix7 -t`. The last line of the output is `PASSED` or `FAILED`.
 
 To build and test everything the way CI does: `ci/build-and-test.sh ~/garmin/developer_key.der fenix7` (needs `Xvfb`, or drop it and run with a real display).
+
+Without the SDK installed, run `npm run test:garmin` from the repository root instead. It only needs Docker: `scripts/garmin-test.sh` starts `dockerd` when no daemon answers, generates a throwaway developer key in a temporary directory (never in the repository, deleted afterwards), pulls the pinned image (see [Where the SDK comes from](#where-the-sdk-comes-from)) and runs `ci/build-and-test.sh` in it, like CI. It prints `Build <device>: OK` for every device, ends with `PASSED`, and exits non-zero when a build or a test fails. This is how agents test watch changes before a pull request is merged.
 
 To build the `.iq` package for the Connect IQ Store: `ci/package.sh ~/garmin/developer_key.der` (writes `bin/PadelTracker.iq`). The store needs the owner's permanent key; see [docs/GARMIN.md](../docs/GARMIN.md#store-checklist).
 
@@ -135,5 +137,5 @@ The **Garmin watch app** job in `.github/workflows/ci.yml` runs on pull requests
 
 The job runs inside the public Docker image [`ghcr.io/matco/connectiq-tester`](https://github.com/matco/connectiq-tester) (the image behind the [matco/action-connectiq-tester](https://github.com/matco/action-connectiq-tester) GitHub Action). It bundles the Connect IQ SDK, the device files, the fonts and the simulator, so CI needs no Garmin account and no secrets.
 
-- Pinned version: tag `v2.11.0`, by digest `sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f` (Connect IQ SDK 9.3.0, device files from 2026-11-19). To upgrade, pick a newer tag, look up its digest and update `CIQ_IMAGE` in the workflow.
+- Pinned version: tag `v2.11.0`, by digest `sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f` (Connect IQ SDK 9.3.0, device files from 2026-11-19). To upgrade, pick a newer tag, look up its digest and update `CIQ_IMAGE` in the workflow and in `scripts/garmin-test.sh` (`tests/scripts/garmin-test.test.ts` fails while the two differ).
 - Licence: the image's scripts are public domain (the Unlicense). The SDK, device files and fonts inside it are Garmin's property, under the [Connect IQ SDK licence agreement](https://developer.garmin.com/connect-iq/sdk/); the maintainer republishes them for testing. We only use them to build and test this app in CI. If the owner prefers to use only an SDK they downloaded themselves, replace the image with one built from that download.

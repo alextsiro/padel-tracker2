@@ -118,3 +118,15 @@ export async function revokeDevice(db: Client, userId: number, id: string): Prom
   });
   return res.rowsAffected === 1;
 }
+
+/**
+ * Whether `userId` has at least one linked watch: an unexpired `devices` row
+ * (#190). Uses the user_id index.
+ */
+export async function hasActiveDevice(db: Client, userId: number, now: number = Date.now()): Promise<boolean> {
+  const { rows } = await db.execute({
+    sql: `SELECT 1 FROM devices WHERE user_id = ? AND expires_at > ? LIMIT 1`,
+    args: [userId, now],
+  });
+  return rows.length > 0;
+}

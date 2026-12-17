@@ -137,12 +137,15 @@ Select **New match**. The setup screen has:
 
 | Entry | Values (select to switch) | Default |
 |---|---|---|
-| **Start** | starts the match | |
+| **Start** | starts the match (on a linked watch, opens **Players** until all three are chosen) | |
+| **Players** | only on a linked watch: how many players are chosen, for example **2/3**; opens **Players** | 0/3 |
 | **At 40-40** | **Golden point** (the next point wins the game) or **Advantage** | Golden point |
 | **Sets** | **Best of 3** or **Best of 1** | Best of 3 |
 | **First serve** | **Us** or **Them** | Us |
 
 Scoring needs no phone, no server and no link.
+
+On a linked watch you choose the players before the match. **Players** (or **Start** before all three are chosen) opens the same **Players** screen as at Save: pick the **Partner**, **Opponent 1** and **Opponent 2** from **Choose player** (the player list kept on the watch works without a connection; **Guest 1** to **Guest 3** are always there). Its **Start** starts the match. Before all three are chosen it reads **Players at Save**: the match starts with the players chosen so far and the others are asked at Save. BACK returns to the setup screen and keeps the players. The players are stored with the match, so they survive **Leave** and closing the app; if the watch is unlinked or linked to another account before the match is saved, they are dropped (they came from that account's player list). A watch that is not linked chooses the players at Save only.
 
 Rules: points go 0, 15, 30, 40, game. A set is won at 6 games with a 2-game lead; at 6-6 a tie-break to 7 points with a 2-point lead decides it (the set counts 7-6). Service changes every game; in a tie-break it changes after the first point and then every two points.
 
@@ -182,7 +185,7 @@ The match is stored on the watch after every point, so closing the app, a low ba
 
 ## Saving the match
 
-**START** on the result screen opens **Players**:
+**START** on the result screen opens **Players** (already filled with the players chosen before the match, if any; they can still be changed):
 
 1. Pick the **Partner**, **Opponent 1** and **Opponent 2**. Each opens **Choose player**: the players you play with most, from the server (up to 20), then **Guest 1**, **Guest 2** and **Guest 3** for anyone not in the list. You are always the fourth player, as the linked account.
 2. Select **Save match** (it shows **Choose 3 players first** until all three are picked).
@@ -333,7 +336,7 @@ Publishing needs the owner's Garmin developer account, so these steps are for th
 8. **Screenshots per screen size.** All supported watches are round; take screenshots in the simulator (**File > Save Screenshot** or the camera button) for each resolution: 240 x 240 (`fenix7s`), 260 x 260 (`fenix7`), 280 x 280 (`fenix7x`), 390 x 390 (`vivoactive5`), 416 x 416 (`venu2`) and 454 x 454 (`fr965`). Suggested screens: the score screen during a game, the result screen, Players, Leaderboard and My stats. Use made-up player names, not real people's. Check the store's current size and count limits on the upload page.
 9. **Privacy note** for the listing (adapt the server wording to how it is run):
 
-   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your user id, the user ids or names of the other three players and the sets each team won. It downloads your user id, your leaderboard position, your stats and a list of up to 20 player names. The watch stores the account key, your username and user id, unsent matches (each with the account it was saved under), that player list and the last stats it loaded, and deletes the key, username, user id, player list and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
+   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your user id, the user ids or names of the other three players and the sets each team won. It downloads your user id, your leaderboard position, your stats and a list of up to 20 player names. The watch stores the account key, your username and user id, unsent matches (each with the account it was saved under), the players chosen for the match being played, that player list and the last stats it loaded, and deletes the key, username, user id, player list, the players chosen for the current match and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
 
    Garmin's [publishing guide](https://developer.garmin.com/connect-iq/core-topics/publishing-to-the-store/) also asks developers to check their GDPR obligations: the server operator holds the personal data (accounts and matches) and answers requests to see or delete it.
 10. **Upload.** On the developer site, **Submit an App**, upload `PadelTracker.iq`, fill in the listing, screenshots and privacy note, and submit. Garmin reviews it, usually within 72 hours; while it waits you can install it yourself from the store to test.

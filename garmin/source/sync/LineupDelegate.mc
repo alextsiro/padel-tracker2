@@ -46,10 +46,7 @@ class LineupDelegate extends WatchUi.Menu2InputDelegate {
             return;
         }
         if (id instanceof Number) {
-            var players = SyncFormat.candidates(PlayerCache.load(TokenStore.username()),
-                WatchUi.loadResource(Rez.Strings.GuestName) as String);
-            WatchUi.pushView(new PlayerPickerMenu(players),
-                new PlayerPickerDelegate(players, _entry.lineup, id as Number, _menu), WatchUi.SLIDE_LEFT);
+            SyncScreens.openPicker(_entry.lineup, id as Number, _menu);
         }
     }
 

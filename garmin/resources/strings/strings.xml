@@ -28,6 +28,8 @@
     <string id="SetupFirstServe">First serve</string>
     <string id="SetupUs">Us</string>
     <string id="SetupThem">Them</string>
+    <!-- Players chosen at setup on a linked watch (#191): how many of 3 -->
+    <string id="SetupPlayersCount">$1$/3</string>
     <string id="TeamUs">US</string>
     <string id="TeamThem">THEM</string>
     <string id="ScoreAdvantage">AD</string>

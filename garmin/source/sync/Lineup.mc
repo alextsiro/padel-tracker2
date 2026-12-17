@@ -27,14 +27,20 @@ class Lineup {
         _players[position] = player;
     }
 
-    // True when all three positions are filled.
-    function isComplete() as Boolean {
+    // How many positions are filled (0 to 3).
+    function count() as Number {
+        var filled = 0;
         for (var i = 0; i < _players.size(); i++) {
-            if (_players[i] == null) {
-                return false;
+            if (_players[i] != null) {
+                filled += 1;
             }
         }
-        return true;
+        return filled;
+    }
+
+    // True when all three positions are filled.
+    function isComplete() as Boolean {
+        return count() == _players.size();
     }
 
     // The positions for storage: a player's data, or null.

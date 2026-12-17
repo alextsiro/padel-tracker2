@@ -1,13 +1,24 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// The New match screen: Start, then the options, each showing its current
-// value (deciding point, sets, first serve).
+// The New match screen: Start, Players (on a linked watch, with how many
+// are chosen, for example "2/3"), then the options, each showing its
+// current value (deciding point, sets, first serve).
 class MatchSetupMenu extends WatchUi.Menu2 {
+
+    // Index of the first option: 2 with the Players entry, else 1.
+    private var _first as Number;
 
     function initialize(setup as MatchSetup) {
         Menu2.initialize({:title => Rez.Strings.SetupTitle});
         addItem(new WatchUi.MenuItem(Rez.Strings.SetupStart, null, :start, null));
+        _first = 1;
+        var lineup = setup.lineup;
+        if (lineup != null) {
+            var count = Lang.format(WatchUi.loadResource(Rez.Strings.SetupPlayersCount) as String, [lineup.count()]);
+            addItem(new WatchUi.MenuItem(Rez.Strings.LineupTitle, count, :players, null));
+            _first = 2;
+        }
         addItem(decidingPointItem(setup));
         addItem(setsItem(setup));
         addItem(firstServeItem(setup));
@@ -15,9 +26,9 @@ class MatchSetupMenu extends WatchUi.Menu2 {
 
     // Shows the current values of the options.
     function refresh(setup as MatchSetup) as Void {
-        updateItem(decidingPointItem(setup), 1);
-        updateItem(setsItem(setup), 2);
-        updateItem(firstServeItem(setup), 3);
+        updateItem(decidingPointItem(setup), _first);
+        updateItem(setsItem(setup), _first + 1);
+        updateItem(firstServeItem(setup), _first + 2);
     }
 
     private function decidingPointItem(setup as MatchSetup) as WatchUi.MenuItem {

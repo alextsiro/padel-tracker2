@@ -8,6 +8,8 @@
     <string id="LineupChoose">Choose</string>
     <string id="LineupSave">Save match</string>
     <string id="LineupIncomplete">Choose 3 players first</string>
+    <!-- Start on Players at setup (#191) before all 3 are chosen -->
+    <string id="LineupStartLater">Players at Save</string>
     <string id="PickerTitle">Choose player</string>
     <string id="GuestName">Guest $1$</string>
     <string id="SyncSaving">Saving...</string>

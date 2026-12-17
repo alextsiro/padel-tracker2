@@ -509,10 +509,15 @@ EXPECTED3="$(python3 -c "print(sorted([$BOB_ID, $CARA_ID, $DANA_ID]))")"
   || fail "unexpected player list; body: $BODY"
 ok
 
-STEP='watch endpoints return 401 without a session'
-for path in /api/watch/summary /api/watch/players; do
+STEP='watch endpoints, the live-match ones included, return 401 without a session'
+for path in /api/watch/summary /api/watch/players /api/watch/live /api/watch/live/1; do
   NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$path")"
-  [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for $path without a session, got $NOAUTH"
+  [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for GET $path without a session, got $NOAUTH"
+done
+for path in /api/watch/live /api/watch/live/end; do
+  NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' \
+    -d '{"key":"e2e-noauth"}' "$BASE$path")"
+  [ "$NOAUTH" = '401' ] || fail "expected HTTP 401 for POST $path without a session, got $NOAUTH"
 done
 ok
 
@@ -656,6 +661,146 @@ request GET /api/devices
 [ "$(json_get "j['devices'][0]['last_seen_at'] is not None")" = 'True' ] || fail "last_seen_at not recorded; body: $BODY"
 request DELETE "/api/devices/$DEVICE_ID"
 expect_status 404
+ok
+
+# --- live matches (#189, #190) ---------------------------------------------
+# Alex's remaining linked watch ($LINK_DEVICE_TOKEN) scores; Ana is his
+# partner, Eve and the guest "Gus" are the opponents, and Finn plays no part.
+
+# bearer TOKEN METHOD PATH [JSON_BODY] -> sets STATUS and BODY, without the cookie jar
+bearer() {
+  local token="$1" method="$2" path="$3" data="${4:-}" out
+  local args=(-s -H "Authorization: Bearer $token" -X "$method" -w '\n%{http_code}' --max-time 15)
+  if [ -n "$data" ]; then
+    args+=(-H 'Content-Type: application/json' -d "$data")
+  fi
+  out="$(curl "${args[@]}" "$BASE$path")" || fail "$method $path: no response from server (curl exit $?)"
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
+
+# pair_watch SESSION_TOKEN -> links a new watch to that user and sets PAIRED_TOKEN
+pair_watch() {
+  request POST /api/device/code
+  expect_status 200
+  local device_code user_code
+  device_code="$(json_get "j['device_code']")"
+  user_code="$(json_get "j['user_code']")"
+  bearer "$1" POST /api/device/approve "{\"user_code\":\"$user_code\"}"
+  expect_status 200
+  request POST /api/device/token "{\"device_code\":\"$device_code\"}"
+  expect_status 200
+  PAIRED_TOKEN="$(json_get "j['token']")"
+}
+
+# live_state POINTS GAMES SETS SERVER -> the state object of POST /api/watch/live
+live_state() {
+  printf '{"points":%s,"games":%s,"sets":%s,"server":%s,"tieBreak":false,"finished":false}' "$1" "$2" "$3" "$4"
+}
+
+STEP='live match setup: partner Ana and outsider Finn link a watch'
+bearer "$ANA_TOKEN" GET /api/me
+ANA_ID="$(json_get "j['user']['userId']")"
+bearer "$EVE_TOKEN" GET /api/me
+EVE_ID="$(json_get "j['user']['userId']")"
+curl -s -o /dev/null -H 'Content-Type: application/json' --max-time 15 \
+  -d '{"username":"Finn","email":"finn@e2e.test","password":"password123"}' "$BASE/api/auth/register"
+FINN_TOKEN="$(curl -s -H 'Content-Type: application/json' --max-time 15 \
+  -d '{"email":"finn@e2e.test","password":"password123"}' "$BASE/api/auth/login" \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")" || fail 'could not log in as Finn'
+pair_watch "$ANA_TOKEN"
+ANA_WATCH="$PAIRED_TOKEN"
+pair_watch "$FINN_TOKEN"
+FINN_WATCH="$PAIRED_TOKEN"
+ok
+
+STEP='POST /api/watch/live: the scorer'"'"'s watch starts a live match with Ana as partner'
+LIVE_KEY='e2e-live-0001'
+LIVE_PLAYERS="{\"partner\":{\"userId\":$ANA_ID},\"opponent1\":{\"userId\":$EVE_ID},\"opponent2\":\"Gus\"}"
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live \
+  "{\"key\":\"$LIVE_KEY\",\"players\":$LIVE_PLAYERS,\"state\":$(live_state '["15","0"]' '[1,0]' '[0,0]' 1)}"
+expect_status 200
+LIVE_ID="$(json_get "j['id']")"
+ok
+
+STEP='GET /api/watch/live: the partner'"'"'s linked watch lists the match and reads it with myTeam 1'
+bearer "$ANA_WATCH" GET /api/watch/live
+expect_status 200
+[ "$(json_get "j['matches']")" = "[{'id': $LIVE_ID, 'scorer': 'Alex'}]" ] \
+  || fail "expected Alex's live match $LIVE_ID in Ana's list; body: $BODY"
+bearer "$ANA_WATCH" GET "/api/watch/live/$LIVE_ID"
+expect_status 200
+[ "$(json_get "(j['myTeam'], j['names'], j['points'], j['games'], j['sets'], j['server'], j['tieBreak'], j['finished'], j['updatedAt'] > 0)")" \
+  = "(1, [['Alex', 'Ana'], ['Eve', 'Gus']], ['15', '0'], [1, 0], [0, 0], 1, False, False, True)" ] \
+  || fail "unexpected live score for the partner; body: $BODY"
+ok
+
+STEP='GET /api/watch/live/{id}: an opponent reads the match with myTeam 2'
+bearer "$EVE_TOKEN" GET "/api/watch/live/$LIVE_ID"
+expect_status 200
+[ "$(json_get "(j['myTeam'], j['names'], j['points'])")" = "(2, [['Alex', 'Ana'], ['Eve', 'Gus']], ['15', '0'])" ] \
+  || fail "unexpected live score for the opponent; body: $BODY"
+ok
+
+STEP='GET /api/watch/live: a user not in the match gets an empty list and 404'
+bearer "$FINN_WATCH" GET /api/watch/live
+expect_status 200
+[ "$BODY" = '{"matches":[]}' ] || fail "Finn should see no live matches; body: $BODY"
+bearer "$FINN_WATCH" GET "/api/watch/live/$LIVE_ID"
+expect_status 404
+expect_body '"Live match not found"'
+ok
+
+STEP='POST /api/watch/live: the scorer updates the score and the reader sees it'
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live \
+  "{\"key\":\"$LIVE_KEY\",\"players\":$LIVE_PLAYERS,\"state\":$(live_state '["AD","40"]' '[5,4]' '[1,0]' 2)}"
+expect_status 200
+[ "$(json_get "j['id']")" = "$LIVE_ID" ] || fail "the update created another live match than $LIVE_ID; body: $BODY"
+bearer "$ANA_WATCH" GET "/api/watch/live/$LIVE_ID"
+expect_status 200
+[ "$(json_get "(j['points'], j['games'], j['sets'], j['server'])")" = "(['AD', '40'], [5, 4], [1, 0], 2)" ] \
+  || fail "the reader does not see the updated score; body: $BODY"
+ok
+
+STEP='POST /api/watch/live/end: the scorer ends the match; the list is empty and the score 404'
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live/end "{\"key\":\"$LIVE_KEY\"}"
+expect_status 200
+expect_body '"ok":true'
+bearer "$ANA_WATCH" GET /api/watch/live
+expect_status 200
+[ "$BODY" = '{"matches":[]}' ] || fail "the ended match is still listed; body: $BODY"
+bearer "$ANA_WATCH" GET "/api/watch/live/$LIVE_ID"
+expect_status 404
+bearer "$EVE_TOKEN" GET "/api/watch/live/$LIVE_ID"
+expect_status 404
+ok
+
+STEP='POST /api/matches with the live key as Idempotency-Key removes the live match'
+LIVE_KEY='e2e-live-0002'
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live \
+  "{\"key\":\"$LIVE_KEY\",\"players\":$LIVE_PLAYERS,\"state\":$(live_state '["0","0"]' '[6,3]' '[2,0]' 1)}"
+expect_status 200
+LIVE_ID="$(json_get "j['id']")"
+bearer "$ANA_WATCH" GET /api/watch/live
+[ "$(json_get "[m['id'] for m in j['matches']]")" = "[$LIVE_ID]" ] || fail "the second live match is not listed; body: $BODY"
+FINAL="$(curl -s -w '\n%{http_code}' --max-time 15 -X POST -H "Authorization: Bearer $LINK_DEVICE_TOKEN" \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $LIVE_KEY" \
+  -d "{\"team1_player1\":{\"userId\":$ALEX_ID},\"team1_player2\":{\"userId\":$ANA_ID},\"team2_player1\":{\"userId\":$EVE_ID},\"team2_player2\":\"Gus\",\"team1_sets\":2,\"team2_sets\":0}" \
+  "$BASE/api/matches")" || fail 'POST /api/matches: no response from server'
+STATUS="${FINAL##*$'\n'}"
+BODY="${FINAL%$'\n'*}"
+expect_status 201
+bearer "$ANA_WATCH" GET /api/watch/live
+expect_status 200
+[ "$BODY" = '{"matches":[]}' ] || fail "the saved match is still listed as live; body: $BODY"
+bearer "$ANA_WATCH" GET "/api/watch/live/$LIVE_ID"
+expect_status 404
+# A late score update with the saved key is refused and does not bring it back.
+bearer "$LINK_DEVICE_TOKEN" POST /api/watch/live \
+  "{\"key\":\"$LIVE_KEY\",\"players\":$LIVE_PLAYERS,\"state\":$(live_state '["0","0"]' '[6,3]' '[2,0]' 1)}"
+expect_status 409
+bearer "$ANA_WATCH" GET /api/watch/live
+[ "$BODY" = '{"matches":[]}' ] || fail "a late update re-created the live match; body: $BODY"
 ok
 
 STEP='pairing code limit keys on the right-most X-Forwarded-For entry, not a forged left-most one'

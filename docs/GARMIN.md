@@ -224,6 +224,10 @@ Select a queued match to see its menu:
 
 A match that is still **Waiting** cannot have its players changed, because it may already be recorded with its answer lost. Discard it and enter it on the website if it is wrong.
 
+## Live match
+
+When the watch is linked and someone else is scoring a match you play in on their linked watch, the main menu starts with **Live match**, with the scorer's name under it. The watch asks the server each time the main menu shows; the entry goes away once the match ends, when there is no connection, and when the watch is unlinked. With several live matches it shows the newest. The scorer's own watch never shows it for their own match. Selecting it shows **Coming soon** for now; the live score screen follows.
+
 ## Leaderboard, My stats and the glance
 
 - **Leaderboard** shows the top 10 (`1. Name · 12`, the last number being points). UP and DOWN (or swipes) scroll; your row is highlighted.

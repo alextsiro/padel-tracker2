@@ -1,0 +1,249 @@
+import Toybox.Lang;
+import Toybox.Test;
+
+// Run No Evil tests for LiveMatchLoader, the main menu's Live match request
+// (#193). Each test puts the stored session (and the caches a 401 clears)
+// back at the end.
+
+(:test)
+function liveMatchLoaderShowsTheNewestMatchWhenLinked(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}, {"id" => 4, "scorer" => "Cy"}]});
+    var changes = new CallCounter();
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assert(LiveListKeys.PATH.equals(client.paths[0]));
+    Test.assert("/api/watch/live".equals(client.paths[0]));
+    Test.assertEqual(changes.calls, 1);
+    Test.assert(!loader.isLoading());
+    var entry = loader.entry();
+    Test.assert(entry != null);
+    Test.assertEqual((entry as LiveMatchEntry).id, 9);
+    Test.assert((entry as LiveMatchEntry).scorer.equals("Bo"));
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderShowsNothingForAnEmptyList(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    client.respondWith(200, {"matches" => []});
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, null));
+    Test.assert(loader.entry() != null);
+    // Shown again after the match ended: the entry goes away.
+    Test.assert(loader.start(client, null));
+    Test.assert(loader.entry() == null);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderSendsNothingWhenUnlinked(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, null));
+    Test.assert(loader.entry() != null);
+    // Unlink: the entry is gone at once, before any new request.
+    TokenStore.clear();
+    Test.assert(loader.entry() == null);
+    var changes = new CallCounter();
+    Test.assert(!loader.start(client, changes.method(:onCall)));
+    Test.assertEqual(client.paths.size(), 1);
+    Test.assertEqual(changes.calls, 0);
+    // Linking again does not bring the old entry back.
+    TokenStore.save("other-token", "bob");
+    Test.assert(loader.entry() == null);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderSendsNothingWithoutAServer(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, null));
+    Test.assert(loader.entry() != null);
+    // The server URL was removed: no client, and the entry goes away.
+    Test.assert(!loader.start(null, null));
+    Test.assert(!loader.isLoading());
+    Test.assert(loader.entry() == null);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderDropsTheEntryWhenTheRequestFails(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    client.respondWith(-104, null);
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    client.respondWith(500, {"error" => "Internal server error"});
+    client.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    client.respondWith(200, {"error" => "unexpected"});
+    var changes = new CallCounter();
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.entry() != null);
+    // No connection.
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.entry() == null);
+    // Server error.
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.entry() != null);
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.entry() == null);
+    // A body without a matches array.
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.entry() == null);
+    // The menu hears about every answer.
+    Test.assertEqual(changes.calls, 6);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderForgetsTheAccountOnA401(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
+    var match = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    var client = new DeferredApiClient(null);
+    var changes = new CallCounter();
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.isLoading());
+    client.onResponse(401, {"error" => "Unauthorized"});
+    // The account is forgotten and the menu refreshed (it then shows Link
+    // watch and no Live match).
+    Test.assert(!TokenStore.isPaired());
+    Test.assertEqual(changes.calls, 1);
+    Test.assert(!loader.isLoading());
+    Test.assert(loader.entry() == null);
+    match.restore();
+    summary.restore();
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderIgnoresAnAnswerAfterCancel(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var first = new FakeApiClient();
+    first.respondWith(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(first, null));
+    var linkWatch = new CallCounter();
+    var changes = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    Test.assert(loader.isLoading());
+    // An entry is selected before the answer arrives.
+    loader.cancel();
+    Test.assert(!loader.isLoading());
+    client.onResponse(200, {"matches" => []});
+    // The late answer changes nothing: the menu is not called back and the
+    // entry shown so far stays until the menu shows again.
+    Test.assertEqual(changes.calls, 0);
+    Test.assertEqual((loader.entry() as LiveMatchEntry).id, 9);
+    // Cancelling again does nothing.
+    loader.cancel();
+    Test.assertEqual(changes.calls, 0);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderOpensNoScreenOnA401AfterCancel(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
+    var match = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    var linkWatch = new CallCounter();
+    var changes = new CallCounter();
+    var client = new DeferredApiClient(linkWatch.method(:onCall));
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    loader.cancel();
+    client.onResponse(401, {"error" => "Unauthorized"});
+    // Like the background sync: the account is still forgotten, but no
+    // screen opens and the menu is not touched.
+    Test.assert(!TokenStore.isPaired());
+    Test.assertEqual(linkWatch.calls, 0);
+    Test.assertEqual(changes.calls, 0);
+    match.restore();
+    summary.restore();
+    data.restore();
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderIgnoresAnAnswerForAnotherLink(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("old-token", "ana");
+    var client = new DeferredApiClient(null);
+    var changes = new CallCounter();
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(client, changes.method(:onCall)));
+    // The watch is linked to another account before the answer arrives.
+    TokenStore.save("new-token", "bob");
+    client.onResponse(200, {"matches" => [{"id" => 9, "scorer" => "Bo"}]});
+    Test.assert(loader.entry() == null);
+    Test.assertEqual(changes.calls, 1);
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveMatchLoaderStartCancelsTheRequestBefore(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var first = new DeferredApiClient(null);
+    var changes = new CallCounter();
+    var loader = new LiveMatchLoader();
+    Test.assert(loader.start(first, changes.method(:onCall)));
+    // The menu shows again before the first answer.
+    var second = new FakeApiClient();
+    second.respondWith(200, {"matches" => [{"id" => 5, "scorer" => "Cy"}]});
+    Test.assert(loader.start(second, changes.method(:onCall)));
+    Test.assertEqual(changes.calls, 1);
+    first.onResponse(200, {"matches" => []});
+    Test.assertEqual(changes.calls, 1);
+    Test.assertEqual((loader.entry() as LiveMatchEntry).id, 5);
+    session.restore();
+    return true;
+}
+
+(:test)
+function menuLayoutMovesEntriesDownWhileLiveMatchShows(logger as Test.Logger) as Boolean {
+    Test.assertEqual(MenuLayout.LIVE_INDEX, 0);
+    Test.assertEqual(MenuLayout.accountIndex(false), 3);
+    Test.assertEqual(MenuLayout.syncIndex(false), 4);
+    Test.assertEqual(MenuLayout.accountIndex(true), 4);
+    Test.assertEqual(MenuLayout.syncIndex(true), 5);
+    Test.assertEqual(MenuLayout.size(false, false), 4);
+    Test.assertEqual(MenuLayout.size(false, true), 5);
+    Test.assertEqual(MenuLayout.size(true, false), 5);
+    Test.assertEqual(MenuLayout.size(true, true), 6);
+    return true;
+}

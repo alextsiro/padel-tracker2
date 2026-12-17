@@ -115,3 +115,25 @@ function liveScoreFlowMarksAKeptScoreNotCurrentOnRestart(logger as Test.Logger) 
     Test.assert(flow.score != null);
     return true;
 }
+
+(:test)
+function liveScoreFlowResumesOnlyWhileAsking(logger as Test.Logger) as Boolean {
+    var flow = new LiveScoreFlow();
+    flow.start("https://padel.example.com", true);
+    // Nothing read yet: still loading.
+    Test.assert(flow.resume());
+    Test.assertEqual(flow.state, LiveScoreState.LOADING);
+    flow.onResponse(new ApiResult(200, LiveScoreFixtures.body(1)));
+    Test.assert(flow.resume());
+    Test.assertEqual(flow.state, LiveScoreState.OFFLINE);
+    Test.assert(flow.score != null);
+    flow.onResponse(new ApiResult(200, LiveScoreFixtures.finished(1)));
+    Test.assert(!flow.resume());
+    Test.assertEqual(flow.state, LiveScoreState.FINISHED);
+    var ended = new LiveScoreFlow();
+    ended.start("https://padel.example.com", true);
+    ended.onResponse(new ApiResult(404, null));
+    Test.assert(!ended.resume());
+    Test.assertEqual(ended.state, LiveScoreState.ENDED);
+    return true;
+}

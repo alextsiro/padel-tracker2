@@ -33,6 +33,21 @@ class LiveScoreFlow {
         return true;
     }
 
+    // The screen shows again after it was hidden (LiveScoreController
+    // .resume()). Returns true when the caller should ask again: only while
+    // the flow was still asking (loading, live or connection lost). A score
+    // kept from before is not current until a new one arrives. A finished,
+    // ended, unlinked or closed flow stays as it is.
+    function resume() as Boolean {
+        if (!isPolling()) {
+            return false;
+        }
+        if (score != null) {
+            state = LiveScoreState.OFFLINE;
+        }
+        return true;
+    }
+
     // True while the screen keeps asking for the score.
     function isPolling() as Boolean {
         return state == LiveScoreState.LOADING || state == LiveScoreState.LIVE || state == LiveScoreState.OFFLINE;

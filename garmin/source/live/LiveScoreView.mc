@@ -6,8 +6,8 @@ import Toybox.WatchUi;
 // another player's watch. Only draws its LiveScoreController's flow;
 // LiveScoreDelegate handles input. Laid out like MatchView (ScoreLayout):
 // the viewer's team on top, the other team below, each with its points in
-// large type, games and sets, and a dot next to the serving team. A red LIVE
-// marker on top and a status line at the bottom ("View only", "Not current,
+// large type, games and sets, and a dot next to the serving team. A LIVE
+// marker on top (red while live) and a status line at the bottom ("View only", "Not current,
 // retrying...") tell it apart from the scoring screen. A finished match
 // shows its final result in sets (the scorer's watch resets games after
 // each set, so the last set's games are not sent).
@@ -23,20 +23,23 @@ class LiveScoreView extends WatchUi.View {
         controller = newController();
     }
 
-    // Starts asking when the screen shows; after it was hidden (which
-    // closes the controller) with a new controller and client.
+    // Starts asking the first time the screen shows. After it was hidden,
+    // resumes with a new client: a kept score is shown as not current until
+    // a fresh one arrives, and a finished or ended match is not asked again.
+    // When the account was forgotten or changed while hidden, returns to the
+    // main menu.
     function onShow() as Void {
-        if (controller.flow.state == LiveScoreState.CLOSED) {
-            controller = newController();
-        }
         if (controller.flow.state == LiveScoreState.IDLE) {
             controller.start();
+        } else if (!controller.resume(newClient())) {
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
         }
     }
 
-    // Another screen covers this one or it is popped: stop asking.
+    // Another screen covers this one, or it is popped: stop the timer and
+    // any request, keeping the last score (LiveScoreController.pause()).
     function onHide() as Void {
-        close();
+        controller.pause();
     }
 
     // Stops the timer and any request (LiveScoreController.cancel()).
@@ -54,7 +57,7 @@ class LiveScoreView extends WatchUi.View {
         var flow = controller.flow;
         var state = flow.state;
         var score = flow.score;
-        drawMarker(dc, state == LiveScoreState.OFFLINE);
+        drawMarker(dc, state == LiveScoreState.LIVE);
         if (score != null && state == LiveScoreState.FINISHED) {
             drawFinal(dc, score);
         } else if (score != null && (state == LiveScoreState.LIVE || state == LiveScoreState.OFFLINE
@@ -66,17 +69,20 @@ class LiveScoreView extends WatchUi.View {
     }
 
     private function newController() as LiveScoreController {
-        var server = ServerConfig.serverUrl();
-        return new LiveScoreController(
-            server == null ? null : new ApiClient(server, new LiveScoreScreen().method(:onUnauthorized)),
-            _matchId,
-            method(:onChange)
-        );
+        return new LiveScoreController(newClient(), _matchId, method(:onChange));
     }
 
-    // "LIVE" on top: red, or grey while the score is not current.
-    private function drawMarker(dc as Graphics.Dc, stale as Boolean) as Void {
-        dc.setColor(stale ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_RED, Graphics.COLOR_TRANSPARENT);
+    // A client whose 401 handler returns to the main menu; null without a
+    // server URL.
+    private function newClient() as ApiClient or Null {
+        var server = ServerConfig.serverUrl();
+        return server == null ? null : new ApiClient(server, new LiveScoreScreen().method(:onUnauthorized));
+    }
+
+    // "LIVE" on top: red while the score shown is live, grey otherwise
+    // (loading, not current, finished, ended, a message).
+    private function drawMarker(dc as Graphics.Dc, live as Boolean) as Void {
+        dc.setColor(live ? Graphics.COLOR_RED : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.drawText(dc.getWidth() / 2, ScoreLayout.y(dc, ScoreLayout.TOP_LABEL_Y), Graphics.FONT_XTINY,
             load(Rez.Strings.LiveMarker), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

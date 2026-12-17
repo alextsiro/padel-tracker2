@@ -17,7 +17,7 @@ class LiveScoreFixtures {
             "server" => 1,
             "tieBreak" => false,
             "finished" => false,
-            "updatedAt" => 1765900000
+            "updatedAt" => 1765900000000l
         };
     }
 

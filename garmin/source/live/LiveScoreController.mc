@@ -26,6 +26,9 @@ class LiveScoreController {
     private var _inFlight as Boolean;
     // The token the request in flight was sent with.
     private var _sentToken as String or Null;
+    // The token stored when the screen started asking: the account whose
+    // live match this is.
+    private var _linkToken as String or Null;
 
     // `client` is null when no server is configured. `matchId` is the live
     // match to show. `onChange` is called with no arguments after every
@@ -38,6 +41,7 @@ class LiveScoreController {
         _timer = null;
         _inFlight = false;
         _sentToken = null;
+        _linkToken = null;
     }
 
     // The path asked, "/api/watch/live/{id}".
@@ -49,6 +53,7 @@ class LiveScoreController {
     function start() as Void {
         var client = _client;
         if (flow.start(client == null ? null : client.baseUrl(), TokenStore.isPaired())) {
+            _linkToken = TokenStore.token();
             startTimer();
             request();
         } else {
@@ -68,8 +73,12 @@ class LiveScoreController {
     }
 
     // Timer callback: asks again unless a request is still in flight or the
-    // flow has stopped asking.
+    // flow has stopped asking. A tick that was already due when the timer
+    // was stopped (pause(), cancel()) sends nothing.
     function poll() as Void {
+        if (_timer == null) {
+            return;
+        }
         if (!flow.isPolling()) {
             releaseTimer();
             return;
@@ -102,6 +111,49 @@ class LiveScoreController {
             releaseTimer();
         }
         notify();
+    }
+
+    // The screen is hidden (another screen covers it): stops the timer and
+    // drops the request's callback (ApiClient.cancel(), which also drops the
+    // 401 handler), keeping the flow and its last score for resume().
+    function pause() as Void {
+        releaseTimer();
+        _inFlight = false;
+        _sentToken = null;
+        var client = _client;
+        if (client != null) {
+            client.cancel();
+        }
+    }
+
+    // The screen shows again after pause(). `client` replaces the one
+    // cancelled by pause() (a cancelled client has no 401 handler any
+    // more). Asks again, keeping the last score marked as not current, only
+    // while the flow was still asking; a finished or ended match is not
+    // asked again. Returns false when the account the screen started for is
+    // gone (a 401 arrived while hidden, or the watch was unlinked or linked
+    // again): the flow is then unlinked and stopped, and the screen should
+    // return to the main menu.
+    function resume(client as ApiClient or Null) as Boolean {
+        if (flow.state == LiveScoreState.CLOSED) {
+            return true;
+        }
+        var linked = _linkToken;
+        if (linked != null) {
+            var token = TokenStore.token();
+            if (token == null || !token.equals(linked)) {
+                flow.onUnlinked();
+                stop();
+                return false;
+            }
+        }
+        _client = client;
+        if (client != null && flow.resume()) {
+            startTimer();
+            request();
+        }
+        notify();
+        return true;
     }
 
     // The screen closes (back, or a 401 returned to the main menu): stops

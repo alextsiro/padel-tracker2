@@ -1,4 +1,13 @@
 <strings>
     <!-- Live match entry in the main menu (#193); its sub-label is the scorer's name -->
     <string id="MenuLiveMatch">Live match</string>
+    <!-- Read-only live score screen (#194) -->
+    <string id="LiveMarker">LIVE</string>
+    <string id="LiveViewOnly">View only</string>
+    <string id="LiveLoading">Loading live score...</string>
+    <string id="LiveStale">Not current, retrying...</string>
+    <string id="LiveConnectionLost">Connection lost. Retrying...</string>
+    <string id="LiveFinal">Final score</string>
+    <string id="LiveEnded">Match ended. It is no longer live.</string>
+    <string id="LiveUnpaired">Watch not linked</string>
 </strings>

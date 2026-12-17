@@ -1,4 +1,4 @@
-import type { Client, InStatement, Row } from '@libsql/client';
+import type { Client, InStatement, InValue, Row } from '@libsql/client';
 
 // Live matches (#188): the score of a match being played right now on a
 // scorer's linked watch, stored in `live_matches` (migration 8). The scorer's
@@ -90,36 +90,76 @@ function freshSince(now: number): number {
   return now - LIVE_MATCH_STALE_MS;
 }
 
+/** Validated column values of an upsert, in INSERT column order. */
+function upsertArgs(input: UpsertLiveMatchInput, now: number): InValue[] {
+  const { scorerId, clientKey, players, state } = input;
+  if (typeof clientKey !== 'string' || !clientKey || clientKey.length > MAX_LIVE_MATCH_KEY_LENGTH) {
+    throw new RangeError(`A live match key must be 1 to ${MAX_LIVE_MATCH_KEY_LENGTH} characters`);
+  }
+  const slotArgs = SLOTS.flatMap((slot) => slotColumns(players[slot]));
+  return [scorerId, clientKey, ...slotArgs, JSON.stringify(state ?? null), now, now];
+}
+
+const UPSERT_COLUMNS = `INSERT INTO live_matches (scorer_id, client_key, partner_id, partner_name,
+            opponent1_id, opponent1_name, opponent2_id, opponent2_name, state, created_at, updated_at)`;
+
+const UPSERT_CONFLICT = `ON CONFLICT (scorer_id, client_key) DO UPDATE SET
+            partner_id = excluded.partner_id, partner_name = excluded.partner_name,
+            opponent1_id = excluded.opponent1_id, opponent1_name = excluded.opponent1_name,
+            opponent2_id = excluded.opponent2_id, opponent2_name = excluded.opponent2_name,
+            state = excluded.state, updated_at = excluded.updated_at
+          RETURNING id`;
+
 /**
  * Starts or updates the live match of `scorerId` with key `clientKey`: the
  * first call inserts a row, later calls with the same scorer and key update
  * its players, state and updated_at (created_at and id stay). Another scorer
  * with the same key gets a row of its own. Returns the live match id.
  * Throws when a slot is malformed or the key is empty or too long.
+ * Writes even when a match with this key is saved; the watch endpoint uses
+ * upsertLiveMatchUnlessSaved() instead.
  */
 export async function upsertLiveMatch(
   db: Client,
   input: UpsertLiveMatchInput,
   now: number = Date.now()
 ): Promise<number> {
-  const { scorerId, clientKey, players, state } = input;
-  if (typeof clientKey !== 'string' || !clientKey || clientKey.length > MAX_LIVE_MATCH_KEY_LENGTH) {
-    throw new RangeError(`A live match key must be 1 to ${MAX_LIVE_MATCH_KEY_LENGTH} characters`);
-  }
-  const slotArgs = SLOTS.flatMap((slot) => slotColumns(players[slot]));
   const res = await db.execute({
-    sql: `INSERT INTO live_matches (scorer_id, client_key, partner_id, partner_name,
-            opponent1_id, opponent1_name, opponent2_id, opponent2_name, state, created_at, updated_at)
+    sql: `${UPSERT_COLUMNS}
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT (scorer_id, client_key) DO UPDATE SET
-            partner_id = excluded.partner_id, partner_name = excluded.partner_name,
-            opponent1_id = excluded.opponent1_id, opponent1_name = excluded.opponent1_name,
-            opponent2_id = excluded.opponent2_id, opponent2_name = excluded.opponent2_name,
-            state = excluded.state, updated_at = excluded.updated_at
-          RETURNING id`,
-    args: [scorerId, clientKey, ...slotArgs, JSON.stringify(state ?? null), now, now],
+          ${UPSERT_CONFLICT}`,
+    args: upsertArgs(input, now),
   });
   return Number(res.rows[0].id);
+}
+
+/**
+ * upsertLiveMatch(), but only while `scorerId` has no saved match (a
+ * `matches` row it created) with idempotency key `clientKey` (#201).
+ * Returns the live match id, or null when such a match exists; then nothing
+ * is inserted or updated. The check and the write are one statement, so a
+ * match save cannot land between them: the save's write batch inserts the
+ * match and deletes the live row in one transaction, and this statement
+ * either runs before it (its row is then deleted by the save) or after it
+ * (it then sees the match and writes nothing). A live row can therefore
+ * never outlive the save of its match. Throws like upsertLiveMatch().
+ */
+export async function upsertLiveMatchUnlessSaved(
+  db: Client,
+  input: UpsertLiveMatchInput,
+  now: number = Date.now()
+): Promise<number | null> {
+  // The WHERE clause also keeps SQLite from reading ON CONFLICT as part of
+  // a join in INSERT ... SELECT (see the SQLite upsert documentation).
+  const res = await db.execute({
+    sql: `${UPSERT_COLUMNS}
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM matches WHERE created_by = ? AND client_id = ?)
+          ${UPSERT_CONFLICT}`,
+    args: [...upsertArgs(input, now), input.scorerId, input.clientKey],
+  });
+  const row = res.rows[0];
+  return row ? Number(row.id) : null;
 }
 
 /**

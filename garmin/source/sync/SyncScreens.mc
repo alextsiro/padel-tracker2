@@ -19,6 +19,7 @@ module SyncScreens {
     // screen for the match of `controller`. The match stays stored until
     // the players are confirmed; back returns to the result screen.
     function openLineupForMatch(controller as MatchController) as Void {
+        controller.screenClosed();
         showLineup(controller.toQueued(), controller);
     }
 

@@ -8,6 +8,7 @@ module MatchScreens {
 
     // Pushes the match screen for `controller`.
     function open(controller as MatchController) as Void {
+        controller.screenOpened();
         WatchUi.pushView(new MatchView(controller), new MatchDelegate(controller), WatchUi.SLIDE_LEFT);
     }
 
@@ -47,8 +48,10 @@ module MatchScreens {
         WatchUi.switchToView(menu, new SetupLineupDelegate(menu, setup, loader), WatchUi.SLIDE_LEFT);
     }
 
-    // Replaces the current screen (the New match menu) with the match screen.
+    // Replaces the current screen (the New match menu, the setup or Players)
+    // with the match screen. Both open() and this publish the live score.
     function replaceWith(controller as MatchController) as Void {
+        controller.screenOpened();
         WatchUi.switchToView(new MatchView(controller), new MatchDelegate(controller), WatchUi.SLIDE_LEFT);
     }
 

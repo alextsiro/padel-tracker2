@@ -2,14 +2,18 @@ import Toybox.Lang;
 
 // Handles every action on the match screen: a point for either team, undo,
 // end and discard. Saves the match with MatchStore after every change, so an
-// unfinished match can be resumed when the app starts again. Holds no
-// WatchUi code; the match view only draws `match`.
+// unfinished match can be resumed when the app starts again. Sends the
+// score to the server while scoring through `live` (LivePublisher, #192).
+// Holds no WatchUi code; the match view only draws `match`.
 class MatchController {
 
     var match as PadelMatch;
     // The idempotency key sent with the match (see MatchKey), made once when
     // the match starts and stored with it.
     var key as String;
+    // Publishes the live score (#192). Tests replace it with one on a fake
+    // client.
+    var live as LivePublisher;
 
     // True once the user ended the match early with "End match".
     private var _ended as Boolean;
@@ -24,6 +28,7 @@ class MatchController {
         _ended = ended;
         key = matchKey;
         _overAt = null;
+        live = new LivePublisher(LivePublisher.client(), matchKey);
     }
 
     // Starts a new match with the chosen options and saves it, with the
@@ -31,6 +36,7 @@ class MatchController {
     // Only here is a stored match replaced (the New match prompt asks first
     // and leaves it in place until Start).
     static function start(setup as MatchSetup) as MatchController {
+        endStoredLiveMatch(LivePublisher.client());
         MatchStore.clear();
         var controller = new MatchController(setup.newMatch(), false, MatchKey.generate());
         controller.save();
@@ -40,6 +46,16 @@ class MatchController {
             MatchStore.saveLineup(players);
         }
         return controller;
+    }
+
+    // A stored match is about to be replaced ("Discard, start new" then
+    // Start): ends its live match on the server through `client` (null
+    // when no server is set), like Discard.
+    static function endStoredLiveMatch(client as ApiClient or Null) as Void {
+        var storedKey = MatchStore.key();
+        if (MatchStore.hasMatch() && storedKey != null) {
+            new LivePublisher(client, storedKey).end();
+        }
     }
 
     // The stored match, or null when there is none.
@@ -78,6 +94,7 @@ class MatchController {
             return MatchEvent.NONE;
         }
         save();
+        live.publish(match);
         if (match.isFinished()) {
             _overAt = now;
             return MatchEvent.MATCH;
@@ -98,12 +115,14 @@ class MatchController {
         if (_ended) {
             _ended = false;
             save();
+            live.publish(match);
             return true;
         }
         if (!match.undo()) {
             return false;
         }
         save();
+        live.publish(match);
         return true;
     }
 
@@ -119,9 +138,22 @@ class MatchController {
         return true;
     }
 
-    // Throws the match away.
+    // Throws the match away, ending its live match on the server.
     function discard() as Void {
+        live.end();
         MatchStore.clear();
+    }
+
+    // The match screen opened (start, resume, or back from Players):
+    // publishes the live score.
+    function screenOpened() as Void {
+        live.open(match);
+    }
+
+    // The match screen closed without ending the match (Leave, or Save
+    // opening Players): stops publishing until it opens again.
+    function screenClosed() as Void {
+        live.close();
     }
 
     // Leaves the match screen without changing the match: it stays stored
@@ -130,6 +162,7 @@ class MatchController {
     // otherwise navigation.
     function leave() as Void {
         save();
+        live.close();
     }
 
     // True when "Save" on the result screen may act at `now`
@@ -157,8 +190,10 @@ class MatchController {
     }
 
     // "Save" on the result screen is done: the match has been put in
-    // MatchQueue, so it is no longer kept as the current match.
+    // MatchQueue, so it is no longer kept as the current match, and its live
+    // match ends on the server.
     function finish() as Void {
+        live.end();
         MatchStore.clear();
     }
 

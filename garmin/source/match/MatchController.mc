@@ -94,7 +94,7 @@ class MatchController {
             return MatchEvent.NONE;
         }
         save();
-        live.publish(match);
+        live.publish(match, _ended);
         if (match.isFinished()) {
             _overAt = now;
             return MatchEvent.MATCH;
@@ -115,19 +115,24 @@ class MatchController {
         if (_ended) {
             _ended = false;
             save();
-            live.publish(match);
+            // Sent as in play again. A viewer that already showed the final
+            // score keeps it; one that opens the match later sees it live.
+            live.publish(match, _ended);
             return true;
         }
         if (!match.undo()) {
             return false;
         }
         save();
-        live.publish(match);
+        live.publish(match, _ended);
         return true;
     }
 
     // Ends the match early at `now` (milliseconds, as for pointFor), keeping
-    // the score as it is. Returns false when the match is already over.
+    // the score as it is, and publishes it once as the final live state
+    // (#212), so the viewers show the final score instead of a live one
+    // until Save or Discard ends the live match. Returns false when the
+    // match is already over.
     function endMatch(now as Number) as Boolean {
         if (isOver()) {
             return false;
@@ -135,6 +140,7 @@ class MatchController {
         _ended = true;
         _overAt = now;
         save();
+        live.publish(match, _ended);
         return true;
     }
 
@@ -147,13 +153,14 @@ class MatchController {
     // The match screen opened (start, resume, or back from Players):
     // publishes the live score.
     function screenOpened() as Void {
-        live.open(match);
+        live.open(match, _ended);
     }
 
-    // The match screen closed without ending the match (Leave, or Save
-    // opening Players): stops publishing until it opens again.
+    // Save opened Players: stops publishing until the match screen opens
+    // again, keeping a final state of End match still waiting to be sent
+    // (Save or Discard follows).
     function screenClosed() as Void {
-        live.close();
+        live.closeForSave();
     }
 
     // Leaves the match screen without changing the match: it stays stored

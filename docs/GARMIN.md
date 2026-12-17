@@ -255,9 +255,10 @@ Selecting **Live match** opens the live score. It looks like the scoring screen:
 
 - **LIVE** at the top is red while the score is current and grey otherwise; **View only** at the bottom shows that this screen cannot score. UP, DOWN, START, taps and holds do nothing; only BACK does something: it returns to the main menu.
 - **Loading live score...** shows until the first score arrives.
-- The score refreshes about **every 10 seconds** while the screen is open, and stops when you leave it. The scoring watch sends a new score only after a point or an undo, so between points nothing changes.
+- The score refreshes about **every 10 seconds** while the screen is open, and stops when you leave it. The scoring watch sends a new score only after a point, an undo or **End match**, so between points nothing changes.
 - Without a connection the last score stays, with **Not current, retrying...** at the bottom (**Connection lost. Retrying...** when no score has arrived yet), and the watch keeps trying.
-- When a team wins the match, it shows the result in sets (for example `2-1`) with **Final score**, plus **You won** or **They won**, and stops refreshing. After **End match** on the scoring watch nothing new is sent, so the last score stays until the scorer saves or discards the match (then **Match ended. It is no longer live.**).
+- When a team wins the match, it shows the result in sets (for example `2-1`) with **Final score**, plus **You won** or **They won**, and stops refreshing.
+- When the scorer stops the match early with **End match**, it shows the final score the same way: the sets as they stood with **Final score**, and stops refreshing. **You won** or **They won** shows only when one team has more sets; with the sets level (for example `1-1` or `0-0`) neither shows. If the scorer then undoes **End match** and plays on, a screen that already shows the final score keeps it; open **Live match** again to follow the match.
 - When the server reports that the match is no longer live, the screen shows **Match ended. It is no longer live.** and stops refreshing.
 - If the server no longer accepts your watch's link, the watch forgets it and returns to the main menu, which then reads **Link watch**.
 

@@ -6,7 +6,10 @@ import Toybox.Lang;
 //
 // - publish() sends POST /api/watch/live with the whole state (body()), so
 //   nothing ever has to be replayed. It is called when the match screen
-//   opens (start, resume, back from Players) and after every point and undo.
+//   opens (start, resume, back from Players), after every point and undo,
+//   and once when the scorer uses End match (#212). `endedEarly` (the match
+//   was stopped with End match) makes the state `finished`, so the viewers
+//   show the final score and stop asking, as for a won match.
 // - end() sends POST /api/watch/live/end once, on Discard and when the match
 //   is saved (put in the queue). Nothing is sent after it.
 // - Only while the watch is linked, a server URL is set (the client is not
@@ -21,12 +24,23 @@ import Toybox.Lang;
 // - The client has no 401 handler (client()), so a 401 only forgets the
 //   account under ApiClient's per-request token rule and never opens a
 //   screen over the match; the match stays stored.
-// - close() (the match screen closes without ending the match: Leave, or
-//   Save opening Players) stops publishing until open() and cancels the
+// - close() (Leave) and closeForSave() (Save opening Players) stop
+//   publishing until open() and cancels the
 //   client like the other controllers do. A publish still on its way is
 //   not forgotten: its answer is awaited (it sends nothing while closed),
 //   so an end() that follows (Save match) is sent only after it and the
 //   late publish cannot bring the live match back (#207).
+// - The final state of End match (#212) is not dropped by Save or Discard:
+//   when it waits
+//   behind a request in flight, closeForSave() (Save opening Players) and
+//   end() keep it, it is sent when that request is answered (even with the
+//   screen closed, with the players read when it was kept, since
+//   MatchStore.clear() follows end()), and a waiting end() is sent only
+//   after it is answered: point, final state, end, one request at a time.
+//   It is sent only for the account it was kept under (same token). Leave
+//   (close()) drops it: the match may then be replaced and its live match
+//   ended through another publisher, and a late final state would bring it
+//   back; resuming publishes it again (open()).
 // - No timers: requests happen only on score changes.
 class LivePublisher {
 
@@ -38,6 +52,13 @@ class LivePublisher {
     private var _inFlight as Boolean;
     // The match changed while a request was in flight; sent when it returns.
     private var _pending as PadelMatch or Null;
+    // Whether the pending match was ended with End match: then it is the
+    // final state, kept through closeForSave() and end().
+    private var _pendingEndedEarly as Boolean;
+    // The players read when the pending match was kept.
+    private var _pendingPlayers as Lineup or Null;
+    // The token stored when the pending match was kept.
+    private var _pendingToken as String or Null;
     // end() was called: nothing more is published.
     private var _ended as Boolean;
     // end() waits for the request in flight before it is sent.
@@ -54,6 +75,9 @@ class LivePublisher {
         _open = false;
         _inFlight = false;
         _pending = null;
+        _pendingEndedEarly = false;
+        _pendingPlayers = null;
+        _pendingToken = null;
         _ended = false;
         _endWaiting = false;
         _stopped = false;
@@ -69,20 +93,30 @@ class LivePublisher {
         return new ApiClient(server, null);
     }
 
-    // The match screen opened: publishes the match as it is now.
-    function open(match as PadelMatch) as Boolean {
+    // The match screen opened: publishes the match as it is now
+    // (`endedEarly` as for publish()).
+    function open(match as PadelMatch, endedEarly as Boolean) as Boolean {
         _open = true;
-        return publish(match);
+        return publish(match, endedEarly);
     }
 
-    // The match screen closed without ending the match: drops what waits, so
-    // nothing is published until open(). A request still in flight keeps
+    // The match screen closed without ending the match (Leave): drops what
+    // waits, so nothing is published until open(). A request still in
+    // flight keeps
     // its answer (which publishes nothing while closed), so end() and a
     // later publish wait for it: one request at a time, in order. With
     // nothing in flight the client is cancelled.
     function close() as Void {
-        _open = false;
         _pending = null;
+        _pendingPlayers = null;
+        closeForSave();
+    }
+
+    // Save opened Players: like close(), but a waiting final state of End
+    // match is kept and sent (see above), since Save or Discard follows.
+    function closeForSave() as Void {
+        _open = false;
+        dropPendingUnlessFinal();
         if (_inFlight) {
             return;
         }
@@ -93,9 +127,11 @@ class LivePublisher {
     }
 
     // The match changed: sends its whole state, or keeps it for when the
-    // request in flight returns. Returns true when it was sent or kept,
-    // false when nothing is published (see canSend()).
-    function publish(match as PadelMatch) as Boolean {
+    // request in flight returns. `endedEarly` is true while the match is
+    // stopped with End match (it is then sent as finished). Returns true
+    // when it was sent or kept, false when nothing is published (see
+    // canSend()).
+    function publish(match as PadelMatch, endedEarly as Boolean) as Boolean {
         if (!_open || _ended || _stopped) {
             return false;
         }
@@ -105,9 +141,12 @@ class LivePublisher {
         }
         if (_inFlight) {
             _pending = match;
+            _pendingEndedEarly = endedEarly;
+            _pendingPlayers = players;
+            _pendingToken = TokenStore.token();
             return true;
         }
-        send(body(_key, players, match));
+        send(body(_key, players, match, endedEarly));
         return true;
     }
 
@@ -119,7 +158,7 @@ class LivePublisher {
             return;
         }
         _ended = true;
-        _pending = null;
+        dropPendingUnlessFinal();
         if (_stopped || sendableLineup() == null) {
             release();
             return;
@@ -153,6 +192,23 @@ class LivePublisher {
             _stopped = true;
             _pending = null;
         }
+        var match = _pending;
+        var endedEarly = _pendingEndedEarly;
+        var players = _pendingPlayers;
+        var token = _pendingToken;
+        _pending = null;
+        _pendingEndedEarly = false;
+        _pendingPlayers = null;
+        _pendingToken = null;
+        // The final state kept through closeForSave() or end(): sent now
+        // while the same account is still linked; a waiting end() follows
+        // its answer.
+        var current = TokenStore.token();
+        if (match != null && endedEarly && (!_open || _ended) && players != null
+                && TokenStore.isPaired() && current != null && current.equals(token)) {
+            send(body(_key, players, match, true));
+            return;
+        }
         if (_endWaiting) {
             _endWaiting = false;
             // Whether to end was decided by end(); the lineup is gone by now
@@ -165,10 +221,8 @@ class LivePublisher {
             }
             return;
         }
-        var match = _pending;
-        _pending = null;
         if (match != null) {
-            publish(match);
+            publish(match, endedEarly);
         }
     }
 
@@ -182,7 +236,11 @@ class LivePublisher {
     // state. Team 1 is the scorer and the partner ("Us", MatchTeam.US);
     // `points` are display values ("0", "15", "30", "40", "AD" for the team
     // with advantage, or the tie-break points), `server` is 1 or 2.
-    static function body(matchKey as String, players as Lineup, match as PadelMatch) as Dictionary {
+    // `finished` is true once a team has won or, with `endedEarly`, when
+    // the scorer stopped the match with End match: the score is then the
+    // final one as it stood, and the sets may be level.
+    static function body(matchKey as String, players as Lineup, match as PadelMatch,
+            endedEarly as Boolean) as Dictionary {
         var us = MatchTeam.US;
         var them = MatchTeam.THEM;
         return {
@@ -201,9 +259,17 @@ class LivePublisher {
                 "sets" => [match.sets(us), match.sets(them)],
                 "server" => match.server() == us ? 1 : 2,
                 "tieBreak" => match.isTieBreak(),
-                "finished" => match.isFinished()
+                "finished" => endedEarly || match.isFinished()
             }
         } as Dictionary;
+    }
+
+    // Drops the waiting state unless it is the final state of End match.
+    private function dropPendingUnlessFinal() as Void {
+        if (!_pendingEndedEarly) {
+            _pending = null;
+            _pendingPlayers = null;
+        }
     }
 
     // The complete lineup of the linked account when a server is set, or

@@ -159,3 +159,31 @@ function liveScoreFlowResumesOnlyWhileAsking(logger as Test.Logger) as Boolean {
     Test.assertEqual(ended.state, LiveScoreState.ENDED);
     return true;
 }
+
+(:test)
+function liveScoreFlowShowsNoServerWhenTheServerWasClearedWhileAsking(logger as Test.Logger) as Boolean {
+    var flow = new LiveScoreFlow();
+    flow.start("https://padel.example.com", true);
+    flow.onResponse(new ApiResult(200, LiveScoreFixtures.body(1)));
+    Test.assertEqual(flow.state, LiveScoreState.LIVE);
+    flow.onNoServer();
+    // Not live any more and not asking; the score is kept for a restart.
+    Test.assertEqual(flow.state, LiveScoreState.NO_SERVER);
+    Test.assert(!flow.isPolling());
+    Test.assert(flow.score != null);
+    Test.assert(flow.start("https://padel.example.com", true));
+    Test.assertEqual(flow.state, LiveScoreState.OFFLINE);
+    // A finished, ended or closed flow stays as it is.
+    flow.onResponse(new ApiResult(200, LiveScoreFixtures.finished(1)));
+    flow.onNoServer();
+    Test.assertEqual(flow.state, LiveScoreState.FINISHED);
+    var ended = new LiveScoreFlow();
+    ended.start("https://padel.example.com", true);
+    ended.onResponse(new ApiResult(404, null));
+    ended.onNoServer();
+    Test.assertEqual(ended.state, LiveScoreState.ENDED);
+    ended.close();
+    ended.onNoServer();
+    Test.assertEqual(ended.state, LiveScoreState.CLOSED);
+    return true;
+}

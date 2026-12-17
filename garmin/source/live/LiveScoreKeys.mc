@@ -8,6 +8,10 @@ module LiveScoreKeys {
     const PATH_PREFIX = "/api/watch/live/";
     // The screen asks again this often while it is open.
     const POLL_MS = 10000;
+    // How long after onShow() the screen returns to the main menu when the
+    // account was forgotten or changed while it was hidden (#210): the pop
+    // is not done inside onShow().
+    const LEAVE_DELAY_MS = 50;
     // The match has ended (saved or discarded), is stale, or the linked user
     // is not one of its players: stop asking.
     const NOT_FOUND = 404;

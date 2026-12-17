@@ -8,7 +8,13 @@ import Toybox.WatchUi;
 // Link watch.
 class LiveScoreScreen {
 
-    function initialize() {
+    // The view's close() (LiveScoreView.close()).
+    private var _close as Method;
+
+    // `close` closes the view (stops its controller) and takes no
+    // arguments.
+    function initialize(close as Method) {
+        _close = close;
     }
 
     // Pushes the live score of `entry` over the main menu.
@@ -17,9 +23,16 @@ class LiveScoreScreen {
         WatchUi.pushView(view, new LiveScoreDelegate(view), WatchUi.SLIDE_LEFT);
     }
 
-    // Closes the live score screen. The ApiClient drops this handler when
-    // the screen closes, so it only runs while the screen shows.
+    // Closes the view, then pops the screen (LiveScoreExit, #210), so the
+    // view-controller cycle is broken even if `onHide` ran inside
+    // `popView`. The ApiClient drops this handler when the screen closes
+    // or is hidden, so it only runs while the screen shows.
     function onUnauthorized() as Void {
+        new LiveScoreExit(_close, method(:pop)).onUnauthorized();
+    }
+
+    // Removes the live score screen.
+    function pop() as Void {
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
 }

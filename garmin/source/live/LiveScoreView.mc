@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 // The read-only live score screen (#194): the score of a match scored on
@@ -16,10 +17,14 @@ class LiveScoreView extends WatchUi.View {
     var controller as LiveScoreController;
 
     private var _matchId as Number;
+    // The one-shot timer that returns to the main menu after onShow()
+    // found the account gone (#210), or null.
+    private var _leaveTimer as Timer.Timer or Null;
 
     function initialize(matchId as Number) {
         View.initialize();
         _matchId = matchId;
+        _leaveTimer = null;
         controller = newController();
     }
 
@@ -27,23 +32,38 @@ class LiveScoreView extends WatchUi.View {
     // resumes with a new client: a kept score is shown as not current until
     // a fresh one arrives, and a finished or ended match is not asked again.
     // When the account was forgotten or changed while hidden, returns to the
-    // main menu.
+    // main menu, but not from inside onShow(): changing the view stack there
+    // behaves differently across firmware, so a one-shot timer pops the
+    // screen LiveScoreKeys.LEAVE_DELAY_MS later (#210).
     function onShow() as Void {
         if (controller.flow.state == LiveScoreState.IDLE) {
             controller.start();
         } else if (!controller.resume(newClient())) {
-            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+            leaveSoon();
         }
     }
 
     // Another screen covers this one, or it is popped: stop the timer and
-    // any request, keeping the last score (LiveScoreController.pause()).
+    // any request, keeping the last score (LiveScoreController.pause()),
+    // and cancel a pending return to the main menu (onShow() starts it
+    // again if the screen shows once more).
     function onHide() as Void {
+        cancelLeave();
         controller.pause();
+    }
+
+    // The leave timer's callback: returns to the main menu.
+    function onLeave() as Void {
+        if (_leaveTimer == null) {
+            return;
+        }
+        _leaveTimer = null;
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
 
     // Stops the timer and any request (LiveScoreController.cancel()).
     function close() as Void {
+        cancelLeave();
         controller.cancel();
     }
 
@@ -68,15 +88,32 @@ class LiveScoreView extends WatchUi.View {
         }
     }
 
+    private function leaveSoon() as Void {
+        if (_leaveTimer != null) {
+            return;
+        }
+        var timer = new Timer.Timer();
+        _leaveTimer = timer;
+        timer.start(method(:onLeave), LiveScoreKeys.LEAVE_DELAY_MS, false);
+    }
+
+    private function cancelLeave() as Void {
+        var timer = _leaveTimer;
+        _leaveTimer = null;
+        if (timer != null) {
+            timer.stop();
+        }
+    }
+
     private function newController() as LiveScoreController {
         return new LiveScoreController(newClient(), _matchId, method(:onChange));
     }
 
-    // A client whose 401 handler returns to the main menu; null without a
-    // server URL.
+    // A client whose 401 handler closes this view and returns to the main
+    // menu (LiveScoreScreen, #210); null without a server URL.
     private function newClient() as ApiClient or Null {
         var server = ServerConfig.serverUrl();
-        return server == null ? null : new ApiClient(server, new LiveScoreScreen().method(:onUnauthorized));
+        return server == null ? null : new ApiClient(server, new LiveScoreScreen(method(:close)).method(:onUnauthorized));
     }
 
     // "LIVE" on top: red while the score shown is live, grey otherwise

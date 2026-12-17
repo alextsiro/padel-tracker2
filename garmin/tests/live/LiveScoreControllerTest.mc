@@ -384,3 +384,87 @@ function liveScoreControllerLeavesWhenUnlinkedWhileHidden(logger as Test.Logger)
     session.restore();
     return true;
 }
+
+(:test)
+function liveScoreControllerShowsNoServerWhenTheServerWasClearedWhileHidden(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, LiveScoreFixtures.body(1));
+    var changes = new CallCounter();
+    var controller = new LiveScoreController(client, 9, changes.method(:onCall));
+    controller.start();
+    Test.assertEqual(controller.flow.state, LiveScoreState.LIVE);
+    controller.pause();
+    var drawn = changes.calls;
+    // The server URL was cleared while hidden: no client. The LIVE marker
+    // must not stay while nothing asks (#210).
+    Test.assert(controller.resume(null));
+    Test.assertEqual(controller.flow.state, LiveScoreState.NO_SERVER);
+    Test.assert(!controller.isPolling());
+    Test.assert(!controller.isRequesting());
+    Test.assertEqual(changes.calls, drawn + 1);
+    Test.assertEqual(client.paths.size(), 1);
+    // Hidden and shown again without a server: still no server.
+    controller.pause();
+    Test.assert(controller.resume(null));
+    Test.assertEqual(controller.flow.state, LiveScoreState.NO_SERVER);
+    Test.assert(!controller.isPolling());
+    // The server URL is back: asks again, the kept score not current until
+    // a fresh one arrives.
+    controller.pause();
+    var next = new DeferredApiClient(null);
+    Test.assert(controller.resume(next));
+    Test.assertEqual(controller.flow.state, LiveScoreState.OFFLINE);
+    Test.assert((controller.flow.score as LiveScore).points[MatchTeam.US].equals("40"));
+    Test.assert(controller.isPolling());
+    Test.assertEqual(next.paths.size(), 1);
+    next.onResponse(200, LiveScoreFixtures.body(1));
+    Test.assertEqual(controller.flow.state, LiveScoreState.LIVE);
+    controller.cancel();
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveScoreControllerKeepsAFinishedMatchWhenTheServerWasClearedWhileHidden(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, LiveScoreFixtures.finished(1));
+    var controller = new LiveScoreController(client, 9, null);
+    controller.start();
+    controller.pause();
+    Test.assert(controller.resume(null));
+    Test.assertEqual(controller.flow.state, LiveScoreState.FINISHED);
+    Test.assert(!controller.isPolling());
+    controller.cancel();
+    session.restore();
+    return true;
+}
+
+(:test)
+function liveScoreControllerLeavesWhenUnlinkedWhileHiddenWithoutAServer(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var data = new StoredSyncData();
+    var summary = new StoredSummaryCache();
+    var match = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    var client = new FakeApiClient();
+    client.respondWith(200, LiveScoreFixtures.body(1));
+    var controller = new LiveScoreController(client, 9, null);
+    controller.start();
+    controller.pause();
+    Test.assert(controller.resume(null));
+    controller.pause();
+    // Unlinked while hidden with no server: the screen still leaves.
+    Session.forget();
+    Test.assert(!controller.resume(null));
+    Test.assertEqual(controller.flow.state, LiveScoreState.UNPAIRED);
+    controller.cancel();
+    match.restore();
+    summary.restore();
+    data.restore();
+    session.restore();
+    return true;
+}

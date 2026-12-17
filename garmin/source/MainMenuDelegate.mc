@@ -7,8 +7,8 @@ import Toybox.WatchUi;
 // and then forgets the account (AccountUnlink.forget(), which calls
 // Session.forget());
 // Leaderboard and My stats open their screens, "Sync (n)" the list of
-// matches waiting to be sent, and "Live match" (#193) the live score of
-// that match (a placeholder until #194). Every selection first stops the
+// matches waiting to be sent, and "Live match" (#193) the read-only live
+// score of that match (LiveScoreScreen, #194). Every selection first stops the
 // menu's live match request (LiveMatchLoader.cancel()) and background sync
 // (BackgroundSync.cancelThenOpen()). The back button returns to the menu.
 class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
@@ -34,9 +34,7 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     // BackgroundSync.cancelThenOpen(), after the background sync stopped.
     function openEntry(id as Object or Null) as Void {
         if (id instanceof LiveMatchEntry) {
-            // The live score screen (#194) opens match `id.id`; until it
-            // lands, a placeholder.
-            WatchUi.pushView(new PlaceholderView(Rez.Strings.ComingSoon), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+            LiveScoreScreen.open(id as LiveMatchEntry);
             return;
         }
         if (id == :newMatch) {

@@ -7,7 +7,8 @@ import Toybox.WatchUi;
 // "Them": each shows its points in large type, its games in the current set
 // and its sets won, and a dot marks the serving team. Once the match is
 // over it shows the result. White on black for contrast on MIP and AMOLED
-// screens; every position is a share of the screen size.
+// screens; every position is a share of the screen size (ScoreLayout,
+// shared with the read-only LiveScoreView).
 class MatchView extends WatchUi.View {
 
     private var _controller as MatchController;
@@ -28,56 +29,36 @@ class MatchView extends WatchUi.View {
     }
 
     private function drawScore(dc as Graphics.Dc) as Void {
-        var width = dc.getWidth();
-        var height = dc.getHeight();
         var match = _controller.match;
-
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(2);
-        dc.drawLine(width / 8, height / 2, width * 7 / 8, height / 2);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-
-        drawTeam(dc, match, MatchTeam.US, load(Rez.Strings.TeamUs), height * 13 / 100, height * 30 / 100, height * 44 / 100);
-        drawTeam(dc, match, MatchTeam.THEM, load(Rez.Strings.TeamThem), height * 87 / 100, height * 70 / 100, height * 56 / 100);
+        ScoreLayout.drawDivider(dc);
+        drawTeam(dc, match, MatchTeam.US, load(Rez.Strings.TeamUs),
+            ScoreLayout.TOP_LABEL_Y, ScoreLayout.TOP_POINTS_Y, ScoreLayout.TOP_DETAIL_Y);
+        drawTeam(dc, match, MatchTeam.THEM, load(Rez.Strings.TeamThem),
+            ScoreLayout.BOTTOM_LABEL_Y, ScoreLayout.BOTTOM_POINTS_Y, ScoreLayout.BOTTOM_DETAIL_Y);
     }
 
+    // The `*Y` values are percentages of the screen height (ScoreLayout).
     private function drawTeam(dc as Graphics.Dc, match as PadelMatch, team as Number, label as String,
             labelY as Number, pointsY as Number, detailY as Number) as Void {
         var width = dc.getWidth();
         var center = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
-        dc.drawText(width / 2, labelY, Graphics.FONT_XTINY, label, center);
+        dc.drawText(width / 2, ScoreLayout.y(dc, labelY), Graphics.FONT_XTINY, label, center);
 
         var points = ScoreFormat.points(match, team, load(Rez.Strings.ScoreAdvantage));
         var advantage = match.advantage();
-        var font = pointsFont(dc, advantage != null && advantage == team);
-        dc.drawText(width / 2, pointsY, font, points, center);
+        var font = ScoreLayout.pointsFont(dc, advantage != null && advantage == team);
+        var y = ScoreLayout.y(dc, pointsY);
+        dc.drawText(width / 2, y, font, points, center);
 
         if (match.server() == team) {
-            var radius = width / 40;
-            if (radius < 4) {
-                radius = 4;
-            }
-            var x = width / 2 - dc.getTextWidthInPixels(points, font) / 2 - radius * 3;
-            dc.fillCircle(x, pointsY, radius);
+            ScoreLayout.drawServeDot(dc, points, font, y);
         }
 
         var detail = match.isTieBreak()
             ? Lang.format(load(Rez.Strings.ScoreTieBreak), [match.sets(team)])
             : Lang.format(load(Rez.Strings.ScoreGamesSets), [match.games(team), match.sets(team)]);
-        dc.drawText(width / 2, detailY, Graphics.FONT_XTINY, detail, center);
-    }
-
-    // The largest number font that fits a quarter of the screen height;
-    // letters ("AD") need a text font.
-    private function pointsFont(dc as Graphics.Dc, isText as Boolean) as Graphics.FontDefinition {
-        if (isText) {
-            return Graphics.FONT_LARGE;
-        }
-        if (dc.getFontHeight(Graphics.FONT_NUMBER_MEDIUM) <= dc.getHeight() / 4) {
-            return Graphics.FONT_NUMBER_MEDIUM;
-        }
-        return Graphics.FONT_NUMBER_MILD;
+        dc.drawText(width / 2, ScoreLayout.y(dc, detailY), Graphics.FONT_XTINY, detail, center);
     }
 
     private function drawResult(dc as Graphics.Dc) as Void {

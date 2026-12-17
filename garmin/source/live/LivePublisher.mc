@@ -155,7 +155,10 @@ class LivePublisher {
         }
         if (_endWaiting) {
             _endWaiting = false;
-            if (_stopped || sendableLineup() == null) {
+            // Whether to end was decided by end(); the lineup is gone by now
+            // (MatchStore.clear() follows end()). Only a 409 or a 401 (the
+            // account was forgotten) cancels it.
+            if (_stopped || !TokenStore.isPaired()) {
                 release();
             } else {
                 sendEnd();

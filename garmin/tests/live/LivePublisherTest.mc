@@ -392,6 +392,8 @@ function livePublisherEndWaitsForTheRequestInFlight(logger as Test.Logger) as Bo
     match.pointWonBy(MatchTeam.US);
     publisher.publish(match);
     publisher.end();
+    // Discard clears the stored match (and its lineup) right after end().
+    MatchStore.clear();
     // Closing the screen (Discard pops it) keeps the end waiting.
     publisher.close();
     Test.assertEqual(client.paths.size(), 1);
@@ -400,6 +402,26 @@ function livePublisherEndWaitsForTheRequestInFlight(logger as Test.Logger) as Bo
     Test.assert(LivePublishPaths.END_PATH.equals(client.paths[1]));
     client.onResponse(200, {"ok" => true});
     Test.assertEqual(client.paths.size(), 2);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// A 401 for the publish the end waits for: the account is forgotten and no
+// end follows.
+(:test)
+function livePublisherEndWaitingIsDroppedOnA401(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    var publisher = new LivePublisher(client, livePublisherKey());
+    publisher.open(new PadelMatch(3, true, 0));
+    publisher.end();
+    MatchStore.clear();
+    client.onResponse(401, null);
+    Test.assert(!TokenStore.isPaired());
+    Test.assertEqual(client.paths.size(), 1);
     stored.restore();
     session.restore();
     return true;

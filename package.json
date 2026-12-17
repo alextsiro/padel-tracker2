@@ -11,6 +11,7 @@
         "start": "next start",
         "lint": "eslint",
         "test:e2e": "bash scripts/e2e-api.sh",
+        "test:garmin": "bash scripts/garmin-test.sh",
         "test": "vitest run",
         "test:coverage": "vitest run --coverage",
         "typecheck": "tsc --noEmit",

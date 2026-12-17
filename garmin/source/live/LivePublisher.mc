@@ -6,7 +6,10 @@ import Toybox.Lang;
 //
 // - publish() sends POST /api/watch/live with the whole state (body()), so
 //   nothing ever has to be replayed. It is called when the match screen
-//   opens (start, resume, back from Players) and after every point and undo.
+//   opens (start, resume, back from Players), after every point and undo,
+//   and once when the scorer uses End match (#212). `endedEarly` (the match
+//   was stopped with End match) makes the state `finished`, so the viewers
+//   show the final score and stop asking, as for a won match.
 // - end() sends POST /api/watch/live/end once, on Discard and when the match
 //   is saved (put in the queue). Nothing is sent after it.
 // - Only while the watch is linked, a server URL is set (the client is not
@@ -38,6 +41,8 @@ class LivePublisher {
     private var _inFlight as Boolean;
     // The match changed while a request was in flight; sent when it returns.
     private var _pending as PadelMatch or Null;
+    // Whether the pending match was ended with End match.
+    private var _pendingEndedEarly as Boolean;
     // end() was called: nothing more is published.
     private var _ended as Boolean;
     // end() waits for the request in flight before it is sent.
@@ -54,6 +59,7 @@ class LivePublisher {
         _open = false;
         _inFlight = false;
         _pending = null;
+        _pendingEndedEarly = false;
         _ended = false;
         _endWaiting = false;
         _stopped = false;
@@ -69,10 +75,11 @@ class LivePublisher {
         return new ApiClient(server, null);
     }
 
-    // The match screen opened: publishes the match as it is now.
-    function open(match as PadelMatch) as Boolean {
+    // The match screen opened: publishes the match as it is now
+    // (`endedEarly` as for publish()).
+    function open(match as PadelMatch, endedEarly as Boolean) as Boolean {
         _open = true;
-        return publish(match);
+        return publish(match, endedEarly);
     }
 
     // The match screen closed without ending the match: drops what waits, so
@@ -93,9 +100,11 @@ class LivePublisher {
     }
 
     // The match changed: sends its whole state, or keeps it for when the
-    // request in flight returns. Returns true when it was sent or kept,
-    // false when nothing is published (see canSend()).
-    function publish(match as PadelMatch) as Boolean {
+    // request in flight returns. `endedEarly` is true while the match is
+    // stopped with End match (it is then sent as finished). Returns true
+    // when it was sent or kept, false when nothing is published (see
+    // canSend()).
+    function publish(match as PadelMatch, endedEarly as Boolean) as Boolean {
         if (!_open || _ended || _stopped) {
             return false;
         }
@@ -105,9 +114,10 @@ class LivePublisher {
         }
         if (_inFlight) {
             _pending = match;
+            _pendingEndedEarly = endedEarly;
             return true;
         }
-        send(body(_key, players, match));
+        send(body(_key, players, match, endedEarly));
         return true;
     }
 
@@ -168,7 +178,7 @@ class LivePublisher {
         var match = _pending;
         _pending = null;
         if (match != null) {
-            publish(match);
+            publish(match, _pendingEndedEarly);
         }
     }
 
@@ -182,7 +192,11 @@ class LivePublisher {
     // state. Team 1 is the scorer and the partner ("Us", MatchTeam.US);
     // `points` are display values ("0", "15", "30", "40", "AD" for the team
     // with advantage, or the tie-break points), `server` is 1 or 2.
-    static function body(matchKey as String, players as Lineup, match as PadelMatch) as Dictionary {
+    // `finished` is true once a team has won or, with `endedEarly`, when
+    // the scorer stopped the match with End match: the score is then the
+    // final one as it stood, and the sets may be level.
+    static function body(matchKey as String, players as Lineup, match as PadelMatch,
+            endedEarly as Boolean) as Dictionary {
         var us = MatchTeam.US;
         var them = MatchTeam.THEM;
         return {
@@ -201,7 +215,7 @@ class LivePublisher {
                 "sets" => [match.sets(us), match.sets(them)],
                 "server" => match.server() == us ? 1 : 2,
                 "tieBreak" => match.isTieBreak(),
-                "finished" => match.isFinished()
+                "finished" => endedEarly || match.isFinished()
             }
         } as Dictionary;
     }

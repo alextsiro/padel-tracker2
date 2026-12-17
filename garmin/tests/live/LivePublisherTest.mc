@@ -42,7 +42,7 @@ function livePublisherBodyOfANormalGame(logger as Test.Logger) as Boolean {
     var match = new PadelMatch(3, false, 0);
     livePublisherPoints(match, MatchTeam.US, 2);
     livePublisherPoints(match, MatchTeam.THEM, 1);
-    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     Test.assert(livePublisherKey().equals(body["key"] as String));
     var players = body["players"] as Dictionary;
     Test.assertEqual((players["partner"] as Dictionary)["userId"] as Number, 2);
@@ -58,7 +58,7 @@ function livePublisherBodyOfANormalGame(logger as Test.Logger) as Boolean {
 
     // Us win the game: 1-0 in games, 0-0 in points, Them serve.
     livePublisherPoints(match, MatchTeam.US, 2);
-    body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     Test.assert(livePublisherPointsAre(body, "0", "0"));
     Test.assert(livePublisherPairIs(body, "games", 1, 0));
     Test.assertEqual(livePublisherState(body)["server"] as Number, 2);
@@ -70,13 +70,13 @@ function livePublisherBodyAtDeuceAndAdvantage(logger as Test.Logger) as Boolean 
     var match = new PadelMatch(3, false, 0);
     livePublisherPoints(match, MatchTeam.US, 3);
     livePublisherPoints(match, MatchTeam.THEM, 3);
-    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match), "40", "40"));
+    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false), "40", "40"));
     match.pointWonBy(MatchTeam.US);
-    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match), "AD", "40"));
+    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false), "AD", "40"));
     match.pointWonBy(MatchTeam.THEM);
-    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match), "40", "40"));
+    Test.assert(livePublisherPointsAre(LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false), "40", "40"));
     match.pointWonBy(MatchTeam.THEM);
-    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     Test.assert(livePublisherPointsAre(body, "40", "AD"));
     Test.assert(livePublisherPairIs(body, "games", 0, 0));
     return true;
@@ -87,13 +87,13 @@ function livePublisherBodyAtGoldenPoint(logger as Test.Logger) as Boolean {
     var match = new PadelMatch(3, true, 1);
     livePublisherPoints(match, MatchTeam.US, 3);
     livePublisherPoints(match, MatchTeam.THEM, 3);
-    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     // No advantage at golden point; Them serve first.
     Test.assert(livePublisherPointsAre(body, "40", "40"));
     Test.assertEqual(livePublisherState(body)["server"] as Number, 2);
     // The deciding point wins the game.
     match.pointWonBy(MatchTeam.THEM);
-    body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     Test.assert(livePublisherPointsAre(body, "0", "0"));
     Test.assert(livePublisherPairIs(body, "games", 0, 1));
     Test.assertEqual(livePublisherState(body)["server"] as Number, 1);
@@ -109,7 +109,7 @@ function livePublisherBodyInATieBreak(logger as Test.Logger) as Boolean {
     }
     livePublisherPoints(match, MatchTeam.US, 3);
     livePublisherPoints(match, MatchTeam.THEM, 2);
-    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     Test.assert(livePublisherState(body)["tieBreak"] as Boolean);
     Test.assert(livePublisherPointsAre(body, "3", "2"));
     Test.assert(livePublisherPairIs(body, "games", 6, 6));
@@ -122,7 +122,7 @@ function livePublisherBodyInATieBreak(logger as Test.Logger) as Boolean {
 function livePublisherBodyOfAFinishedMatch(logger as Test.Logger) as Boolean {
     var match = new PadelMatch(1, true, 0);
     livePublisherPoints(match, MatchTeam.US, 24);
-    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
     var state = livePublisherState(body);
     Test.assert(state["finished"] as Boolean);
     Test.assert(!(state["tieBreak"] as Boolean));
@@ -140,9 +140,9 @@ function livePublisherSendsTheStateWhenOpened(logger as Test.Logger) as Boolean 
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
     // Nothing is sent before the match screen opens.
-    Test.assert(!publisher.publish(match));
+    Test.assert(!publisher.publish(match, false));
     Test.assertEqual(client.paths.size(), 0);
-    Test.assert(publisher.open(match));
+    Test.assert(publisher.open(match, false));
     Test.assertEqual(client.paths.size(), 1);
     Test.assert(LivePublishPaths.LIVE_PATH.equals(client.paths[0]));
     Test.assert(livePublisherKey().equals(client.bodies[0]["key"] as String));
@@ -163,11 +163,11 @@ function livePublisherCoalescesWhileARequestIsInFlight(logger as Test.Logger) as
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     match.pointWonBy(MatchTeam.US);
-    Test.assert(publisher.publish(match));
+    Test.assert(publisher.publish(match, false));
     match.pointWonBy(MatchTeam.US);
-    Test.assert(publisher.publish(match));
+    Test.assert(publisher.publish(match, false));
     Test.assertEqual(client.paths.size(), 1);
 
     client.onResponse(200, {"id" => 4});
@@ -190,7 +190,7 @@ function livePublisherSendsNothingWhenUnlinked(logger as Test.Logger) as Boolean
     TokenStore.clear();
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
-    Test.assert(!publisher.open(new PadelMatch(3, true, 0)));
+    Test.assert(!publisher.open(new PadelMatch(3, true, 0), false));
     Test.assert(!publisher.canSend());
     publisher.end();
     Test.assertEqual(client.paths.size(), 0);
@@ -205,7 +205,7 @@ function livePublisherSendsNothingWithoutAServer(logger as Test.Logger) as Boole
     var stored = new StoredMatch();
     LiveFixtures.link();
     var publisher = new LivePublisher(null, livePublisherKey());
-    Test.assert(!publisher.open(new PadelMatch(3, true, 0)));
+    Test.assert(!publisher.open(new PadelMatch(3, true, 0), false));
     Test.assert(!publisher.canSend());
     publisher.end();
     stored.restore();
@@ -224,10 +224,10 @@ function livePublisherSendsNothingWithAnIncompleteLineup(logger as Test.Logger) 
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    Test.assert(!publisher.open(match));
+    Test.assert(!publisher.open(match, false));
     // No players chosen at all.
     MatchStore.clearLineup();
-    Test.assert(!publisher.publish(match));
+    Test.assert(!publisher.publish(match, false));
     publisher.end();
     Test.assertEqual(client.paths.size(), 0);
     stored.restore();
@@ -244,7 +244,7 @@ function livePublisherSendsNothingAfterAnAccountChange(logger as Test.Logger) as
     TokenStore.save("other-token", "bo");
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
-    Test.assert(!publisher.open(new PadelMatch(3, true, 0)));
+    Test.assert(!publisher.open(new PadelMatch(3, true, 0), false));
     Test.assertEqual(client.paths.size(), 0);
     stored.restore();
     session.restore();
@@ -260,13 +260,13 @@ function livePublisherDropsAFailureAndSendsTheNextChange(logger as Test.Logger) 
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     client.onResponse(-104, null);
     Test.assertEqual(client.paths.size(), 1);
     Test.assert(!publisher.isInFlight());
     match.pointWonBy(MatchTeam.THEM);
     match.pointWonBy(MatchTeam.THEM);
-    Test.assert(publisher.publish(match));
+    Test.assert(publisher.publish(match, false));
     Test.assertEqual(client.paths.size(), 2);
     Test.assert(livePublisherPointsAre(client.bodies[1], "0", "30"));
     client.onResponse(500, null);
@@ -315,11 +315,11 @@ function livePublisherA401ForAnOldTokenKeepsTheNewLink(logger as Test.Logger) as
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     TokenStore.save("new-token", "ana");
     TokenStore.saveUserId(7);
     match.pointWonBy(MatchTeam.US);
-    publisher.publish(match);
+    publisher.publish(match, false);
     client.onResponse(401, null);
     Test.assert("new-token".equals(TokenStore.token()));
     Test.assertEqual(client.paths.size(), 2);
@@ -337,14 +337,14 @@ function livePublisherStopsOnAlreadySaved(logger as Test.Logger) as Boolean {
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     match.pointWonBy(MatchTeam.US);
-    publisher.publish(match);
+    publisher.publish(match, false);
     client.onResponse(409, {"error" => "Match already saved"});
     Test.assert(publisher.isStopped());
     Test.assertEqual(client.paths.size(), 1);
     match.pointWonBy(MatchTeam.US);
-    Test.assert(!publisher.publish(match));
+    Test.assert(!publisher.publish(match, false));
     publisher.end();
     Test.assertEqual(client.paths.size(), 1);
     stored.restore();
@@ -361,7 +361,7 @@ function livePublisherEndIsSentOnceAndLast(logger as Test.Logger) as Boolean {
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
     client.respondWith(200, {"id" => 1});
-    publisher.open(match);
+    publisher.open(match, false);
     publisher.end();
     Test.assertEqual(client.paths.size(), 2);
     Test.assert(LivePublishPaths.END_PATH.equals(client.paths[1]));
@@ -369,8 +369,8 @@ function livePublisherEndIsSentOnceAndLast(logger as Test.Logger) as Boolean {
     Test.assertEqual((client.lastBody as Dictionary).size(), 1);
     publisher.end();
     match.pointWonBy(MatchTeam.US);
-    Test.assert(!publisher.publish(match));
-    Test.assert(!publisher.open(match));
+    Test.assert(!publisher.publish(match, false));
+    Test.assert(!publisher.open(match, false));
     Test.assertEqual(client.paths.size(), 2);
     stored.restore();
     session.restore();
@@ -388,9 +388,9 @@ function livePublisherEndWaitsForTheRequestInFlight(logger as Test.Logger) as Bo
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     match.pointWonBy(MatchTeam.US);
-    publisher.publish(match);
+    publisher.publish(match, false);
     publisher.end();
     // Discard clears the stored match (and its lineup) right after end().
     MatchStore.clear();
@@ -416,7 +416,7 @@ function livePublisherEndWaitingIsDroppedOnA401(logger as Test.Logger) as Boolea
     LiveFixtures.link();
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
-    publisher.open(new PadelMatch(3, true, 0));
+    publisher.open(new PadelMatch(3, true, 0), false);
     publisher.end();
     MatchStore.clear();
     client.onResponse(401, null);
@@ -438,17 +438,17 @@ function livePublisherSendsNothingAfterClose(logger as Test.Logger) as Boolean {
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     match.pointWonBy(MatchTeam.US);
-    publisher.publish(match);
+    publisher.publish(match, false);
     publisher.close();
     client.onResponse(200, {"id" => 1});
     Test.assertEqual(client.paths.size(), 1);
     match.pointWonBy(MatchTeam.US);
-    Test.assert(!publisher.publish(match));
+    Test.assert(!publisher.publish(match, false));
     Test.assertEqual(client.paths.size(), 1);
     // Back from Players: the match screen opens again and publishes.
-    Test.assert(publisher.open(match));
+    Test.assert(publisher.open(match, false));
     Test.assertEqual(client.paths.size(), 2);
     Test.assert(livePublisherPointsAre(client.bodies[1], "30", "0"));
     stored.restore();
@@ -591,11 +591,11 @@ function livePublisherReopenWaitsForTheRequestInFlight(logger as Test.Logger) as
     var client = new DeferredApiClient(null);
     var publisher = new LivePublisher(client, livePublisherKey());
     var match = new PadelMatch(3, true, 0);
-    publisher.open(match);
+    publisher.open(match, false);
     publisher.close();
     Test.assert(publisher.isInFlight());
     match.pointWonBy(MatchTeam.THEM);
-    Test.assert(publisher.open(match));
+    Test.assert(publisher.open(match, false));
     Test.assertEqual(client.paths.size(), 1);
     client.onResponse(200, {"id" => 1});
     Test.assertEqual(client.paths.size(), 2);
@@ -642,6 +642,222 @@ function livePublisherEndsTheReplacedStoredMatch(logger as Test.Logger) as Boole
     var none = new FakeApiClient();
     MatchController.endStoredLiveMatch(none);
     Test.assertEqual(none.paths.size(), 0);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// A match stopped with End match is sent as finished with the score as it
+// stood, even with level sets (#212); in play it is not.
+(:test)
+function livePublisherBodyOfAMatchEndedEarly(logger as Test.Logger) as Boolean {
+    var match = new PadelMatch(3, true, 0);
+    livePublisherPoints(match, MatchTeam.US, 4);
+    livePublisherPoints(match, MatchTeam.THEM, 2);
+    var body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, true);
+    Test.assert(livePublisherState(body)["finished"] as Boolean);
+    Test.assert(livePublisherPairIs(body, "games", 1, 0));
+    Test.assert(livePublisherPairIs(body, "sets", 0, 0));
+    Test.assert(livePublisherPointsAre(body, "0", "30"));
+    body = LivePublisher.body(livePublisherKey(), SyncFixtures.lineup(), match, false);
+    Test.assert(!(livePublisherState(body)["finished"] as Boolean));
+    return true;
+}
+
+// The number of bodies sent to the live path with `finished` true.
+(:debug)
+// `paths` and `bodies` are those of a DeferredApiClient (a test-only class,
+// so not named here).
+function livePublisherFinishedCount(paths as Array<String>, bodies as Array<Dictionary>) as Number {
+    var count = 0;
+    for (var i = 0; i < paths.size(); i++) {
+        if (LivePublishPaths.LIVE_PATH.equals(paths[i])
+                && (livePublisherState(bodies[i])["finished"] as Boolean)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// End match publishes the score as it stands once, as finished (#212).
+(:test)
+function livePublisherControllerPublishesEndMatchOnce(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.US, 0);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 0);
+    Test.assert(controller.endMatch(0));
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(LivePublishPaths.LIVE_PATH.equals(client.paths[2]));
+    Test.assert(livePublisherState(client.bodies[2])["finished"] as Boolean);
+    Test.assert(livePublisherPointsAre(client.bodies[2], "15", "0"));
+    Test.assert(livePublisherPairIs(client.bodies[2], "sets", 0, 0));
+    client.onResponse(200, {"id" => 1});
+    // Nothing more: no second end, no points after it.
+    Test.assert(!controller.endMatch(0));
+    Test.assertEqual(controller.pointFor(MatchTeam.THEM, 0), MatchEvent.NONE);
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 1);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match while a point is in flight: the finished state waits behind it
+// and is sent when it is answered.
+(:test)
+function livePublisherControllerEndMatchWaitsForThePointInFlight(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.THEM, 0);
+    Test.assert(controller.endMatch(0));
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 0);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(livePublisherState(client.bodies[2])["finished"] as Boolean);
+    Test.assert(livePublisherPointsAre(client.bodies[2], "0", "15"));
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match then Save: the end call goes out only after the final publish
+// has been answered, and nothing follows it.
+(:test)
+function livePublisherControllerEndMatchThenSaveEndsAfterThePublish(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.endMatch(0);
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assert(controller.live.isInFlight());
+    // Save opens Players (the screen closes), then Save match ends it.
+    controller.screenClosed();
+    controller.finish();
+    Test.assertEqual(client.paths.size(), 2);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[2]));
+    Test.assert(controller.key.equals(client.bodies[2]["key"] as String));
+    client.onResponse(200, {"ok" => true});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 1);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match then Discard: the end call also waits for the final publish.
+(:test)
+function livePublisherControllerEndMatchThenDiscardEndsAfterThePublish(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.endMatch(0);
+    controller.discard();
+    Test.assertEqual(client.paths.size(), 2);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[2]));
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// Undo after End match sends the match as in play again; a resumed match
+// that was ended is sent as finished when its screen opens.
+(:test)
+function livePublisherControllerUndoAndResumeAfterEndMatch(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new FakeApiClient();
+    controller.live = new LivePublisher(client, controller.key);
+    client.respondWith(200, {"id" => 1});
+    controller.screenOpened();
+    client.respondWith(200, {"id" => 1});
+    controller.endMatch(0);
+    Test.assert(livePublisherState(client.lastBody as Dictionary)["finished"] as Boolean);
+    client.respondWith(200, {"id" => 1});
+    Test.assert(controller.undo());
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(!(livePublisherState(client.lastBody as Dictionary)["finished"] as Boolean));
+    controller.endMatch(0);
+    controller.leave();
+
+    var resumed = MatchController.resume() as MatchController;
+    Test.assert(resumed.isEndedEarly());
+    var again = new FakeApiClient();
+    resumed.live = new LivePublisher(again, resumed.key);
+    resumed.screenOpened();
+    Test.assertEqual(again.paths.size(), 1);
+    Test.assert(livePublisherState(again.lastBody as Dictionary)["finished"] as Boolean);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match publishes nothing while the watch is unlinked.
+(:test)
+function livePublisherControllerEndMatchSendsNothingWhenUnlinked(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    TokenStore.clear();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    controller.pointFor(MatchTeam.US, 0);
+    Test.assert(controller.endMatch(0));
+    controller.finish();
+    Test.assertEqual(client.paths.size(), 0);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// End match publishes nothing with an incomplete lineup.
+(:test)
+function livePublisherControllerEndMatchSendsNothingWithAnIncompleteLineup(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var partial = new Lineup();
+    partial.choose(SyncKeys.PARTNER, new WatchPlayer(2, "Bea"));
+    MatchStore.saveLineup(partial);
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    Test.assert(controller.endMatch(0));
+    controller.discard();
+    Test.assertEqual(client.paths.size(), 0);
     stored.restore();
     session.restore();
     return true;

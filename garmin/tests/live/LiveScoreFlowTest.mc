@@ -65,6 +65,28 @@ function liveScoreFlowStopsWhenTheMatchIsFinished(logger as Test.Logger) as Bool
     return true;
 }
 
+// A match stopped with End match (#212) is sent as finished with the score
+// as it stood: Final score, no more polling, and with level sets no winner
+// (neither "You won" nor "They won").
+(:test)
+function liveScoreFlowStopsWhenTheMatchWasEndedEarly(logger as Test.Logger) as Boolean {
+    var flow = new LiveScoreFlow();
+    flow.start("https://padel.example.com", true);
+    flow.onResponse(new ApiResult(200, LiveScoreFixtures.body(1)));
+    Test.assert(flow.isPolling());
+    var ended = LiveScoreFixtures.with("sets", [1, 1]);
+    ended.put("finished", true);
+    flow.onResponse(new ApiResult(200, ended));
+    Test.assertEqual(flow.state, LiveScoreState.FINISHED);
+    Test.assert(!flow.isPolling());
+    var score = flow.score as LiveScore;
+    Test.assert(score.winner() == null);
+    Test.assertEqual(score.sets[MatchTeam.US], 1);
+    Test.assertEqual(score.sets[MatchTeam.THEM], 1);
+    Test.assertEqual(score.games[MatchTeam.US], 3);
+    return true;
+}
+
 (:test)
 function liveScoreFlowStopsWhenTheMatchHasEnded(logger as Test.Logger) as Boolean {
     var flow = new LiveScoreFlow();

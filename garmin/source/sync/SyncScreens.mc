@@ -28,8 +28,17 @@ module SyncScreens {
     function showLineup(entry as QueuedMatch, controller as MatchController or Null) as Void {
         var loader = new PlayerListLoader(client(null));
         loader.start();
-        var menu = new LineupMenu(entry.lineup);
+        var menu = new LineupMenu(entry.lineup, false);
         WatchUi.switchToView(menu, new LineupDelegate(menu, entry, controller, loader), WatchUi.SLIDE_LEFT);
+    }
+
+    // Pushes the player picker for `position` of `lineup`, shown on `menu`:
+    // the cached players of the linked account, then the guests.
+    function openPicker(lineup as Lineup, position as Number, menu as LineupMenu) as Void {
+        var players = SyncFormat.candidates(PlayerCache.load(TokenStore.username()),
+            WatchUi.loadResource(Rez.Strings.GuestName) as String);
+        WatchUi.pushView(new PlayerPickerMenu(players),
+            new PlayerPickerDelegate(players, lineup, position, menu), WatchUi.SLIDE_LEFT);
     }
 
     // Replaces the current screen with the sync screen, which sends the

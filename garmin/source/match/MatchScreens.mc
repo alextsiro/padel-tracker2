@@ -27,9 +27,24 @@ module MatchScreens {
     // Replaces the current screen (the prompt of openNewMatch) with the New
     // match setup.
     function replaceWithSetup() as Void {
-        var setup = new MatchSetup();
+        showSetup(new MatchSetup());
+    }
+
+    // Replaces the current screen (the prompt of openNewMatch, or Players
+    // at setup) with the New match setup of `setup`.
+    function showSetup(setup as MatchSetup) as Void {
         var setupMenu = new MatchSetupMenu(setup);
         WatchUi.switchToView(setupMenu, new MatchSetupDelegate(setupMenu, setup), WatchUi.SLIDE_LEFT);
+    }
+
+    // Replaces the New match setup with the Players screen of a linked
+    // watch (#191), refreshing the cached player list meanwhile. Back
+    // returns to the setup.
+    function showPlayers(setup as MatchSetup) as Void {
+        var loader = new PlayerListLoader(SyncScreens.client(null));
+        loader.start();
+        var menu = new LineupMenu(setup.lineup as Lineup, true);
+        WatchUi.switchToView(menu, new SetupLineupDelegate(menu, setup, loader), WatchUi.SLIDE_LEFT);
     }
 
     // Replaces the current screen (the New match menu) with the match screen.

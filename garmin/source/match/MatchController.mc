@@ -26,14 +26,19 @@ class MatchController {
         _overAt = null;
     }
 
-    // Starts a new match with the chosen options and saves it. Only here is a
-    // stored match replaced (the New match prompt asks first and leaves it
-    // in place until Start).
+    // Starts a new match with the chosen options and saves it, with the
+    // players chosen at setup on a linked watch (MatchStore.saveLineup()).
+    // Only here is a stored match replaced (the New match prompt asks first
+    // and leaves it in place until Start).
     static function start(setup as MatchSetup) as MatchController {
         MatchStore.clear();
         var controller = new MatchController(setup.newMatch(), false, MatchKey.generate());
         controller.save();
         MatchStore.saveKey(controller.key);
+        var players = setup.chosenLineup();
+        if (players != null) {
+            MatchStore.saveLineup(players);
+        }
         return controller;
     }
 
@@ -138,11 +143,16 @@ class MatchController {
         return overAt == null || now - overAt >= MatchTiming.RESULT_GUARD_MS;
     }
 
-    // The match as a queued match to send, with no players picked yet,
-    // bound to the account linked now (none while the watch is not linked).
+    // The match as a queued match to send, bound to the account linked now
+    // (none while the watch is not linked), with the players chosen at setup
+    // (MatchStore.lineup(), only those of that account) or none yet.
     function toQueued() as QueuedMatch {
         var entry = QueuedMatch.fromMatch(key, match);
         entry.bindTo(TokenStore.userId(), TokenStore.username());
+        var players = MatchStore.lineup();
+        if (players != null) {
+            entry.lineup = players;
+        }
         return entry;
     }
 

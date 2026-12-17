@@ -375,3 +375,93 @@ function matchControllerReplacesTheStoredMatchOnlyOnStart(logger as Test.Logger)
     saved.restore();
     return true;
 }
+
+// #191: on a linked watch the players chosen at setup are kept with the
+// match, survive leaving and resuming, and fill the Players screen at Save.
+(:test)
+function matchControllerCarriesTheSetupLineupToSave(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var saved = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    TokenStore.saveUserId(7);
+    var setup = new MatchSetup();
+    setup.toggleSets();
+    setup.lineup = SyncFixtures.lineup();
+    Test.assert(setup.canStart());
+    var controller = MatchController.start(setup);
+    matchControllerPoints(controller, MatchTeam.US, 24);
+    controller.leave();
+
+    var resumed = MatchController.resume() as MatchController;
+    var entry = resumed.toQueued();
+    Test.assert(entry.lineup.isComplete());
+    Test.assertEqual((entry.lineup.get(SyncKeys.PARTNER) as WatchPlayer).id as Number, 2);
+    Test.assertEqual((entry.lineup.get(SyncKeys.OPPONENT_1) as WatchPlayer).id as Number, 3);
+    Test.assert("Guest 1".equals((entry.lineup.get(SyncKeys.OPPONENT_2) as WatchPlayer).name));
+    Test.assertEqual(entry.accountId as Number, 7);
+    // Saving the match clears the lineup with it.
+    resumed.finish();
+    Test.assert(MatchStore.lineup() == null);
+    saved.restore();
+    session.restore();
+    return true;
+}
+
+// #191: started without (all) players, the chosen ones are kept and the rest
+// are asked at Save; with none chosen nothing is stored.
+(:test)
+function matchControllerStartsWithoutAllPlayers(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var saved = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    var setup = new MatchSetup();
+    MatchController.start(setup);
+    Test.assert(Application.Storage.getValue(SyncKeys.LINEUP_KEY) == null);
+    Test.assertEqual((MatchController.resume() as MatchController).toQueued().lineup.count(), 0);
+
+    (setup.lineup as Lineup).choose(SyncKeys.OPPONENT_1, new WatchPlayer(3, "Cy"));
+    var controller = MatchController.start(setup);
+    var entry = controller.toQueued();
+    Test.assertEqual(entry.lineup.count(), 1);
+    Test.assert(!entry.lineup.isComplete());
+    saved.restore();
+    session.restore();
+    return true;
+}
+
+// #191: unlinked, nothing changes: no lineup is kept and Save starts empty.
+(:test)
+function matchControllerUnlinkedKeepsNoLineup(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var saved = new StoredMatch();
+    TokenStore.clear();
+    var controller = MatchController.start(new MatchSetup());
+    Test.assert(Application.Storage.getValue(SyncKeys.LINEUP_KEY) == null);
+    var entry = controller.toQueued();
+    Test.assertEqual(entry.lineup.count(), 0);
+    Test.assert(entry.accountName == null);
+    saved.restore();
+    session.restore();
+    return true;
+}
+
+// #191: when another account is linked during the match, Save opens with no
+// players (the lineup was picked from the other account's list).
+(:test)
+function matchControllerDropsTheLineupOnAccountChange(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var saved = new StoredMatch();
+    TokenStore.save("test-token", "ana");
+    var setup = new MatchSetup();
+    setup.lineup = SyncFixtures.lineup();
+    var controller = MatchController.start(setup);
+    TokenStore.save("other-token", "bo");
+    var entry = controller.toQueued();
+    Test.assertEqual(entry.lineup.count(), 0);
+    Test.assert("bo".equals(entry.accountName as String));
+    // The match itself is kept.
+    Test.assert(MatchController.hasStoredMatch());
+    saved.restore();
+    session.restore();
+    return true;
+}

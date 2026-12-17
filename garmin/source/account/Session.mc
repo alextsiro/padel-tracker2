@@ -11,12 +11,16 @@ import Toybox.Lang;
 // are user data that exist nowhere else. Each queued match records its
 // account (QueuedMatch.accountId), so after a relink to another account
 // MatchSync does not send it and Sync offers it for discard. The current
-// match (MatchStore) is not tied to an account and is kept too.
+// match (MatchStore) is not tied to an account and is kept too, but the
+// players chosen for it at setup (#191) are dropped: they come from this
+// account's player list (MatchStore.lineup() also ignores another
+// account's).
 class Session {
 
     static function forget() as Void {
         TokenStore.clear();
         SummaryCache.clear();
         PlayerCache.clear();
+        MatchStore.clearLineup();
     }
 }

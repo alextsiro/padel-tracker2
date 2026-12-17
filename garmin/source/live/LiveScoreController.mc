@@ -134,6 +134,11 @@ class LiveScoreController {
     // gone (a 401 arrived while hidden, or the watch was unlinked or linked
     // again): the flow is then unlinked and stopped, and the screen should
     // return to the main menu.
+    //
+    // `client` is null when the server URL was cleared while hidden: a
+    // match still being followed then shows "no server" instead of keeping
+    // its LIVE state with nothing asking (#210). A screen showing "no
+    // server" starts again like start() once a client is passed.
     function resume(client as ApiClient or Null) as Boolean {
         if (flow.state == LiveScoreState.CLOSED) {
             return true;
@@ -148,7 +153,13 @@ class LiveScoreController {
             }
         }
         _client = client;
-        if (client != null && flow.resume()) {
+        if (flow.state == LiveScoreState.NO_SERVER) {
+            start();
+            return true;
+        }
+        if (client == null) {
+            flow.onNoServer();
+        } else if (flow.resume()) {
             startTimer();
             request();
         }

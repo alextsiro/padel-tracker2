@@ -80,6 +80,16 @@ class LiveScoreFlow {
         state = LiveScoreState.OFFLINE;
     }
 
+    // The server URL was cleared while the screen was hidden (#210): a
+    // match still being followed shows "no server" (not live, nothing
+    // asked), keeping its last score for start(). A finished, ended,
+    // unlinked or closed flow stays as it is.
+    function onNoServer() as Void {
+        if (isPolling()) {
+            state = LiveScoreState.NO_SERVER;
+        }
+    }
+
     // The account is gone (a 401 forgot it, or the watch was unlinked): stop
     // asking and show nothing of that account.
     function onUnlinked() as Void {

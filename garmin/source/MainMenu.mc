@@ -126,7 +126,7 @@ class MainMenu extends WatchUi.Menu2 {
 
     // Live match came or went: puts the focus back on the entry that had it.
     private function keepFocus(hadLive as Boolean, hasLive as Boolean) as Void {
-        _focus = MenuLayout.moveFocus(_focus, hadLive, hasLive);
+        _focus = MenuLayout.clampFocus(MenuLayout.moveFocus(_focus, hadLive, hasLive), hasLive, _hasSync);
         setFocus(_focus);
     }
 
@@ -137,6 +137,8 @@ class MainMenu extends WatchUi.Menu2 {
             if (_hasSync) {
                 deleteItem(index);
                 _hasSync = false;
+                // Sync (n) may have had the focus.
+                _focus = MenuLayout.clampFocus(_focus, _live != null, false);
             }
             return;
         }

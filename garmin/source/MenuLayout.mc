@@ -44,6 +44,18 @@ module MenuLayout {
         return index > 0 ? index - 1 : 0;
     }
 
+    // `focus` kept on an entry of a menu with Live match (`hasLive`) and
+    // Sync (n) (`hasSync`) shown or not: at least the first entry and at
+    // most the last one, for example after Sync (n), which had the focus,
+    // went away.
+    function clampFocus(focus as Number, hasLive as Boolean, hasSync as Boolean) as Number {
+        var last = size(hasLive, hasSync) - 1;
+        if (focus > last) {
+            return last;
+        }
+        return focus < 0 ? 0 : focus;
+    }
+
     // How many entries the menu has.
     function size(hasLive as Boolean, hasSync as Boolean) as Number {
         return syncIndex(hasLive) + (hasSync ? 1 : 0);

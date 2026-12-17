@@ -302,3 +302,22 @@ function menuLayoutKeepsTheFocusedEntryWhenLiveMatchComesOrGoes(logger as Test.L
     Test.assertEqual(MenuLayout.moveFocus(-1, true, false), 0);
     return true;
 }
+
+(:test)
+function menuLayoutKeepsTheFocusWithinTheMenu(logger as Test.Logger) as Boolean {
+    // Sync (n) had the focus (4) and went away: the last entry gets it.
+    Test.assertEqual(MenuLayout.clampFocus(MenuLayout.syncIndex(false), false, false), MenuLayout.accountIndex(false));
+    // Then Live match appears: Link watch / Unlink, now the last entry.
+    var focus = MenuLayout.clampFocus(MenuLayout.syncIndex(false), false, false);
+    Test.assertEqual(MenuLayout.clampFocus(MenuLayout.moveFocus(focus, false, true), true, false), MenuLayout.accountIndex(true));
+    Test.assertEqual(MenuLayout.size(true, false) - 1, MenuLayout.accountIndex(true));
+    // Live match appears while the queue empties in the same refresh.
+    Test.assertEqual(MenuLayout.clampFocus(MenuLayout.moveFocus(MenuLayout.syncIndex(false), false, true), true, false), MenuLayout.accountIndex(true));
+    // Entries that exist keep the focus.
+    Test.assertEqual(MenuLayout.clampFocus(MenuLayout.syncIndex(true), true, true), MenuLayout.syncIndex(true));
+    Test.assertEqual(MenuLayout.clampFocus(2, false, false), 2);
+    Test.assertEqual(MenuLayout.clampFocus(0, true, true), 0);
+    // A negative focus counts as the first entry.
+    Test.assertEqual(MenuLayout.clampFocus(-1, false, true), 0);
+    return true;
+}

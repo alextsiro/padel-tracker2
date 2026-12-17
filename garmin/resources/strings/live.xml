@@ -1,0 +1,4 @@
+<strings>
+    <!-- Live match entry in the main menu (#193); its sub-label is the scorer's name -->
+    <string id="MenuLiveMatch">Live match</string>
+</strings>

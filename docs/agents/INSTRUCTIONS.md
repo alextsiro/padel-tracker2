@@ -91,7 +91,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`, `link` (approve a watch pairing code)) |
-| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `devices` and `devices/[id]` (list and revoke paired watches), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch) |
+| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `devices` and `devices/[id]` (list and revoke paired watches), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch), `watch/live` and `watch/live/end` (the scoring watch's live match; validation in `lib/live-match-routes.ts`) |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
@@ -99,6 +99,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | `lib/device-pairing.ts`, `lib/devices.ts`, `lib/rate-limit.ts`, `lib/client-ip.ts` | Watch pairing (device code flow), paired devices (record, check, list, revoke), database-backed fixed-window rate limits, caller IP from proxy headers (`TRUSTED_PROXY_HOPS`) |
 | `lib/players.ts` | Player lookup, guest creation, search |
 | `lib/live-matches.ts` | Live matches scored on a watch (#188): upsert and delete by scorer and key, list and read for a player, stale cleanup |
+| `lib/live-match-read.ts` | What the other players' watches read (#190): `GET /api/watch/live` (only for a user with a linked watch) and `GET /api/watch/live/{id}`, with watch-length names; read-only |
 | `lib/name-length.ts` | Name normalisation and the 2–40 character name rule (`nameLengthError()`), shared by the server and the browser; keep it free of server-only imports |
 | `lib/stats.ts` | Leaderboard computation, player profiles, the watch summary and player list, and legacy match backfill |
 | `lib/redirect.ts` | `safeNextPath()` and `loginUrl()`: the `?next=` page a visitor returns to after logging in, limited to same-origin paths |

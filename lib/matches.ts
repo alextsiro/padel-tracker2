@@ -1,4 +1,5 @@
 import type { Client, InStatement, InValue, Row } from '@libsql/client';
+import { deleteLiveMatch, deleteLiveMatchStatement } from './live-matches';
 import {
   guestIdExpression,
   insertGuestStatement,
@@ -155,7 +156,8 @@ async function resolveSlots(db: Client, input: MatchInput, ownerId: number): Pro
  * error is a database failure. Either way nothing is left behind: no match,
  * no links and no new guest. A `clientId` is stored with the match; when
  * another match of `createdBy` already has it, the unique index
- * idx_matches_client_id aborts the batch (see submitMatch()).
+ * idx_matches_client_id aborts the batch (see submitMatch()). The same
+ * batch deletes the live match of `createdBy` with that key (#189).
  */
 export async function recordMatch(
   db: Client,
@@ -186,6 +188,9 @@ export async function recordMatch(
             VALUES ((SELECT MAX(id) FROM matches), ${ids[i].sql}, ?, ?)`,
       args: [...ids[i].args, team, position],
     })),
+    // A match saved under the key of the scorer's live match ends that live
+    // match in the same transaction, so a saved match never stays live (#189).
+    ...(clientId === null ? [] : [deleteLiveMatchStatement(createdBy, clientId)]),
     `SELECT u.id, u.username
      FROM match_players mp JOIN users u ON u.id = mp.user_id
      WHERE mp.match_id = (SELECT MAX(id) FROM matches)
@@ -270,7 +275,8 @@ export type SubmittedMatch = { match: RecordedMatch; created: boolean };
  * Two concurrent submissions with the same key can both miss the first
  * lookup; the unique index on (created_by, client_id) then aborts the second
  * write batch (rolling back its guests too), and the match the first one
- * wrote is returned instead. Errors are thrown as by recordMatch().
+ * wrote is returned instead. Errors are thrown as by recordMatch(). The
+ * caller's live match with the same key, if any, is deleted (#189).
  */
 export async function submitMatch(
   db: Client,
@@ -282,16 +288,30 @@ export async function submitMatch(
     return { match: await recordMatch(db, input, createdBy), created: true };
   }
   const existing = await findMatchByClientId(db, createdBy, clientId);
-  if (existing) return { match: existing, created: false };
+  if (existing) return alreadyRecorded(db, existing, createdBy, clientId);
   try {
     return { match: await recordMatch(db, input, createdBy, clientId), created: true };
   } catch (err) {
     if (!(err instanceof MatchInputError)) {
       const winner = await findMatchByClientId(db, createdBy, clientId);
-      if (winner) return { match: winner, created: false };
+      if (winner) return alreadyRecorded(db, winner, createdBy, clientId);
     }
     throw err;
   }
+}
+
+/**
+ * The answer for a retried submission. The live match with the same key is
+ * deleted again, in case a late live update re-created it (#189).
+ */
+async function alreadyRecorded(
+  db: Client,
+  match: RecordedMatch,
+  createdBy: number,
+  clientId: string
+): Promise<SubmittedMatch> {
+  await deleteLiveMatch(db, createdBy, clientId);
+  return { match, created: false };
 }
 
 /**

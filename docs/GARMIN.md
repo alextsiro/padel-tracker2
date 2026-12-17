@@ -1,6 +1,6 @@
 # Padel Tracker on a Garmin watch
 
-The Padel Tracker watch app keeps the score of a padel match on your wrist, then sends the result to your Padel Tracker account. It also shows the leaderboard and your own stats.
+The Padel Tracker watch app keeps the score of a padel match on your wrist, then sends the result to your Padel Tracker account. While you play, the other players can follow the score on their own linked watches (**Live match**). It also shows the leaderboard and your own stats.
 
 This guide is for players and for whoever runs the server: what you need, how to install the app, link it to your account, score a match, and what to do when something goes wrong. The last part is the checklist for publishing the app in the Connect IQ Store.
 
@@ -17,6 +17,7 @@ Developer details (code layout, building, tests, CI) are in [garmin/README.md](.
 - [Scoring a match](#scoring-a-match)
 - [Saving the match](#saving-the-match)
 - [Offline use and sync](#offline-use-and-sync)
+- [Live match](#live-match)
 - [Leaderboard, My stats and the glance](#leaderboard-my-stats-and-the-glance)
 - [Unlinking](#unlinking)
 - [Troubleshooting](#troubleshooting)
@@ -145,11 +146,19 @@ Select **New match**. The setup screen has:
 
 Scoring needs no phone, no server and no link.
 
-**Live score.** When the watch is linked, a server is set and all three players were chosen before the match, the watch also sends the score to the server while you play, so the other players see it on their linked watches. It sends when the match screen opens (start or resume) and after every point and undo; nothing is sent in between, and scoring never waits for it. Without a connection the score just is not sent, and the next point sends the whole score again. **Discard** and saving the match end the live match. Unlinked, without a server or with players left for Save, nothing is sent.
-
-On a linked watch you choose the players before the match. **Players** (or **Start** before all three are chosen) opens the same **Players** screen as at Save: pick the **Partner**, **Opponent 1** and **Opponent 2** from **Choose player** (the player list kept on the watch works without a connection; **Guest 1** to **Guest 3** are always there). Its **Start** starts the match. Before all three are chosen it reads **Players at Save**: the match starts with the players chosen so far and the others are asked at Save. BACK returns to the setup screen and keeps the players. The players are stored with the match, so they survive **Leave** and closing the app; if the watch is unlinked or linked to another account before the match is saved, they are dropped (they came from that account's player list). A watch that is not linked chooses the players at Save only.
-
 Rules: points go 0, 15, 30, 40, game. A set is won at 6 games with a 2-game lead; at 6-6 a tie-break to 7 points with a 2-point lead decides it (the set counts 7-6). Service changes every game; in a tie-break it changes after the first point and then every two points.
+
+### Choosing the players (linked watch)
+
+On a linked watch you choose the players before the match. **Players** (or **Start** before all three are chosen) opens the same **Players** screen as at Save: pick the **Partner**, **Opponent 1** and **Opponent 2** (each shows **Choose** until picked) from **Choose player**. The player list kept on the watch works without a connection; **Guest 1** to **Guest 3** are always there. The last entry, **Start**, starts the match. Before all three are chosen it carries the hint **Players at Save**: the match starts with the players chosen so far and the others are asked at Save. BACK returns to the setup screen and keeps the players.
+
+The players are stored with the match, so they survive **Leave** and closing the app. If the watch is unlinked or linked to another account before the match is saved, they are dropped (they came from that account's player list); the match itself is kept.
+
+A watch that is not linked has no **Players** entry: it asks for the players at Save, as before.
+
+### Live score
+
+When the watch is linked, a server is set and all three players were chosen before the match, the watch also sends the score to the server while you play, so the other players see it under [Live match](#live-match) on their linked watches. It sends when the match screen opens (start or resume) and after every point and undo; nothing is sent in between, and scoring never waits for it. Without a connection the score just is not sent, and the next point sends the whole score again. Saving the match (**Save match**) and **Discard** end the live match on the server. Unlinked, without a server, or with players left for Save, nothing is sent. If the end call cannot reach the server (no connection at Save), the live match goes away once the saved match reaches the server, or after 30 minutes without an update.
 
 ### The score screen
 
@@ -228,7 +237,39 @@ A match that is still **Waiting** cannot have its players changed, because it ma
 
 ## Live match
 
-When the watch is linked and someone else is scoring a match you play in on their linked watch, the main menu starts with **Live match**, with the scorer's name under it. The watch asks the server each time the main menu shows; the entry goes away once the match ends, when there is no connection, and when the watch is unlinked. With several live matches it shows the newest. The scorer's own watch never shows it for their own match. Selecting it opens the live score: your team on top, the other team below, with points, games, sets and a dot next to the serving team, like the scoring screen. **LIVE** at the top (red while the score is live) and **View only** at the bottom show that it cannot score: only back does something (it returns to the main menu). The score refreshes every 10 seconds while the screen is open. Without a connection the last score stays, marked **Not current, retrying...**, and the watch keeps trying. When the match is over it shows the final result in sets and stops refreshing; when the scorer saved or discarded the match it says **Match ended. It is no longer live.** If the server no longer accepts the watch's link, the watch is unlinked and returns to the main menu.
+While someone scores a match you play in, your watch can show its score, read only.
+
+### Who sees it
+
+- **The partner and the two opponents** chosen on the scoring watch, when they have a Padel Tracker account **and a linked watch**. A player picked as **Guest 1** to **Guest 3** (or any guest) never sees it, even if that person has an account: the live match only knows them by the guest name.
+- **Not the scorer**: the scoring watch never shows its own match.
+- The scoring watch sends the score only when it is linked, has a server set and all three players were chosen before the match (see [Live score](#live-score)). A match whose players are chosen at Save is never live.
+
+### Where it appears
+
+On your watch, **Live match** is the first entry of the main menu, with the scorer's name under it, above **New match**. The watch asks the server each time the main menu shows (when the app starts and each time you come back to the menu); it does not check while the menu stays open. The entry is there only while your watch is linked and a server is set. With several live matches it shows the most recently updated one.
+
+### The live score screen
+
+Selecting **Live match** opens the live score. It looks like the scoring screen: your team on top (**US**), the other team below (**THEM**), each with its points in large type, **Games 3  Sets 1** (or **Tie-break  Sets 1**) under them, and a dot next to the team that serves. Player names are not shown.
+
+- **LIVE** at the top is red while the score is current and grey otherwise; **View only** at the bottom shows that this screen cannot score. UP, DOWN, START, taps and holds do nothing; only BACK does something: it returns to the main menu.
+- **Loading live score...** shows until the first score arrives.
+- The score refreshes about **every 10 seconds** while the screen is open, and stops when you leave it. The scoring watch sends a new score only after a point or an undo, so between points nothing changes.
+- Without a connection the last score stays, with **Not current, retrying...** at the bottom (**Connection lost. Retrying...** when no score has arrived yet), and the watch keeps trying.
+- When a team wins the match, it shows the result in sets (for example `2-1`) with **Final score**, plus **You won** or **They won**, and stops refreshing. After **End match** on the scoring watch nothing new is sent, so the last score stays until the scorer saves or discards the match (then **Match ended. It is no longer live.**).
+- When the server reports that the match is no longer live, the screen shows **Match ended. It is no longer live.** and stops refreshing.
+- If the server no longer accepts your watch's link, the watch forgets it and returns to the main menu, which then reads **Link watch**.
+
+### When it goes away
+
+The live match ends, and **Live match** leaves the menu the next time it shows, when:
+
+- the scorer saves the match (**Save match**; the saved match also ends it once it reaches the server),
+- the scorer discards it (**Discard** in the match menu or at **Unfinished match**, or **Discard, start new** followed by **Start**), or
+- the scoring watch has sent no update for **30 minutes** (for example a long break, or the scoring watch lost its connection). The next point scored after that makes it live again.
+
+The entry also goes away while your watch has no connection or is unlinked.
 
 ## Leaderboard, My stats and the glance
 
@@ -273,6 +314,9 @@ Select **Unlink** in the main menu. The watch asks **Unlink this watch?**; only 
 | **Saved on watch, will sync** stays for days | The watch never reaches the server (see **No connection**). | Fix the connection, then **Sync (n) > Send now**. |
 | **Sync queue full. Sync first.** | 25 matches are waiting. | **Sync (n) > Send now** when connected, or discard old ones. |
 | The player list is empty (only guests) | It has never loaded: no link or no connection when the Players screen opened. | Link the watch, then open the Players screen once with a connection. |
+| I do not see **Live match** | The main menu shows it only on a linked watch with a server set, and checks only when the menu shows. You do not see it when: your watch is not linked or has no connection; the scorer picked you as a guest (**Guest 1** to **Guest 3**) instead of from the player list; the scorer chose the players at Save instead of before the match; the scoring watch is not linked, has no server set or cannot reach the server; it is your own match (the scorer never sees it); or no point was scored for 30 minutes. | Link your watch and check its connection. Ask the scorer to pick you from the list under **Players** on the setup screen before **Start**. To check again, go back to the main menu: open any entry (for example **Leaderboard**) and press BACK, or restart the app. |
+| The live score is behind | Your watch asks for the score about every 10 seconds, and the scoring watch sends it only after a point or an undo, through its phone. When the scorer's phone link drops, points are not sent until the next point after it comes back. **Not current, retrying...** means your own watch cannot reach the server. | Wait for the next point: it sends the whole score again. If it stays behind, the scorer checks that Garmin Connect is open on their phone and the watch shows as connected; for **Not current, retrying...** check your own phone. |
+| **Match ended. It is no longer live.** while the match goes on | The scorer saved or discarded it, or no update came for 30 minutes, so the server dropped it. | Press BACK. When the scorer scores the next point, **Live match** comes back the next time the main menu shows. |
 | Leaderboard shows **Offline, 3 h old** | Last loaded 3 hours ago; no connection now. | Press START when connected. |
 | The app is missing on the watch after sideloading | The `.prg` was built for another device id, or not copied into `GARMIN/APPS/`. | Build with your watch's id from [Supported watches](#supported-watches) and copy it again. |
 | The app shows **IQ!** and closes | It crashed. | The watch writes `GARMIN/APPS/LOGS/CIQ_LOG.YAML`; open an issue with that file's error lines (no personal data). |
@@ -337,12 +381,12 @@ Publishing needs the owner's Garmin developer account, so these steps are for th
 
    - Name: **Padel Tracker**
    - Short description: "Score padel matches on your wrist and save them to your Padel Tracker leaderboard."
-   - Description: "Keep the score of a doubles padel match with one button press per point: golden point or advantage, best of 1 or 3 sets, tie-breaks and service tracked for you, unlimited undo. Pick your partner and opponents at the end and the result goes to your Padel Tracker account, where it counts for the leaderboard. No signal on court? Matches wait on the watch and are sent later. Leaderboard, your stats and a glance with your rank. Needs a Padel Tracker account on a server you or your club run: set its address in the app settings and link the watch with a code."
+   - Description: "Keep the score of a doubles padel match with one button press per point: golden point or advantage, best of 1 or 3 sets, tie-breaks and service tracked for you, unlimited undo. Pick your partner and opponents before the match or at the end and the result goes to your Padel Tracker account, where it counts for the leaderboard. Players with a linked watch can follow the score of a match they play in, live and read only. No signal on court? Matches wait on the watch and are sent later. Leaderboard, your stats and a glance with your rank. Needs a Padel Tracker account on a server you or your club run: set its address in the app settings and link the watch with a code."
    - Type: watch app. Category: the closest one the form offers (for example sports or fitness).
-8. **Screenshots per screen size.** All supported watches are round; take screenshots in the simulator (**File > Save Screenshot** or the camera button) for each resolution: 240 x 240 (`fenix7s`), 260 x 260 (`fenix7`), 280 x 280 (`fenix7x`), 390 x 390 (`vivoactive5`), 416 x 416 (`venu2`) and 454 x 454 (`fr965`). Suggested screens: the score screen during a game, the result screen, Players, Leaderboard and My stats. Use made-up player names, not real people's. Check the store's current size and count limits on the upload page.
+8. **Screenshots per screen size.** All supported watches are round; take screenshots in the simulator (**File > Save Screenshot** or the camera button) for each resolution: 240 x 240 (`fenix7s`), 260 x 260 (`fenix7`), 280 x 280 (`fenix7x`), 390 x 390 (`vivoactive5`), 416 x 416 (`venu2`) and 454 x 454 (`fr965`). Suggested screens: the score screen during a game, the result screen, Players, the live score (**Live match**), Leaderboard and My stats. Use made-up player names, not real people's. Check the store's current size and count limits on the upload page.
 9. **Privacy note** for the listing (adapt the server wording to how it is run):
 
-   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your user id, the user ids or names of the other three players and the sets each team won. It downloads your user id, your leaderboard position, your stats and a list of up to 20 player names. The watch stores the account key, your username and user id, unsent matches (each with the account it was saved under), the players chosen for the match being played, that player list and the last stats it loaded, and deletes the key, username, user id, player list, the players chosen for the current match and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
+   > Padel Tracker sends data only to the server address you enter in the app settings, never to the developer or third parties. To link the watch it sends a pairing request; after linking, every request carries the watch's account key. When you save a match it sends the match result: your user id, the user ids or names of the other three players and the sets each team won. While you score a match whose players you chose before it started, it also sends the match in progress to the server when the match screen opens and after every point and undo: a match key, the user ids or guest names of the other three players and the current score (points, games, sets, serving team, tie-break and finished); the server shows that score, with the players' names, to the other players in it who have a linked watch, and deletes it when the match is saved or discarded, or after 30 minutes without an update. It downloads your user id, your leaderboard position, your stats, a list of up to 20 player names and, for a live match you play in, the scorer's name, the four players' names and the current score. The watch stores the account key, your username and user id, unsent matches (each with the account it was saved under), the players chosen for the match being played, that player list and the last stats it loaded, and deletes the key, username, user id, player list, the players chosen for the current match and stats when you unlink. It does not use location, heart rate, sensors or any other activity data. The server keeps the matches and, per linked watch, when it was linked and last used.
 
    Garmin's [publishing guide](https://developer.garmin.com/connect-iq/core-topics/publishing-to-the-store/) also asks developers to check their GDPR obligations: the server operator holds the personal data (accounts and matches) and answers requests to see or delete it.
 10. **Upload.** On the developer site, **Submit an App**, upload `PadelTracker.iq`, fill in the listing, screenshots and privacy note, and submit. Garmin reviews it, usually within 72 hours; while it waits you can install it yourself from the store to test.

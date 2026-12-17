@@ -965,13 +965,70 @@ function livePublisherKeptFinalStateIsSentOnceAfterReopen(logger as Test.Logger)
     var match = new PadelMatch(3, true, 0);
     publisher.open(match, false);
     publisher.publish(match, true);
-    publisher.close();
+    publisher.closeForSave();
     Test.assert(publisher.open(match, true));
     Test.assertEqual(client.paths.size(), 1);
     client.onResponse(200, {"id" => 1});
     Test.assertEqual(client.paths.size(), 2);
     Test.assert(livePublisherState(client.bodies[1])["finished"] as Boolean);
     client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 2);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// Leave after End match with a point in flight drops the final state: the
+// match may be replaced and its live match ended through another publisher
+// ("Discard, start new" then Start), and a late final state would bring it
+// back (#212 review).
+(:test)
+function livePublisherControllerLeaveDropsTheFinalState(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.US, 0);
+    Test.assert(controller.endMatch(0));
+    controller.leave();
+    // New match, "Discard, start new", Start: the old live match is ended.
+    var other = new FakeApiClient();
+    MatchController.endStoredLiveMatch(other);
+    Test.assertEqual(other.paths.size(), 1);
+    Test.assert(LivePublishPaths.END_PATH.equals(other.paths[0]));
+    MatchStore.clear();
+    // The old point's answer arrives late: nothing follows it.
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 0);
+    Test.assert(!controller.live.isInFlight());
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// The watch is linked to another account while the final state waits: it
+// is not sent under the new token, and the waiting end follows as before.
+(:test)
+function livePublisherKeptFinalStateIsDroppedForAnotherAccount(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(3);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.pointFor(MatchTeam.US, 0);
+    Test.assert(controller.endMatch(0));
+    controller.screenClosed();
+    TokenStore.save("other-token", "bo");
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(livePublisherFinishedCount(client.paths, client.bodies), 0);
     Test.assertEqual(client.paths.size(), 2);
     stored.restore();
     session.restore();

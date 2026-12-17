@@ -156,10 +156,11 @@ class MatchController {
         live.open(match, _ended);
     }
 
-    // The match screen closed without ending the match (Leave, or Save
-    // opening Players): stops publishing until it opens again.
+    // Save opened Players: stops publishing until the match screen opens
+    // again, keeping a final state of End match still waiting to be sent
+    // (Save or Discard follows).
     function screenClosed() as Void {
-        live.close();
+        live.closeForSave();
     }
 
     // Leaves the match screen without changing the match: it stays stored

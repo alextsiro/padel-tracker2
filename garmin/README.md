@@ -86,7 +86,7 @@ At Start, the chosen players (if any) are stored with the match (`MatchStore.sav
 - Only when the watch is linked, a server URL is set and `MatchStore.lineup()` is complete (read each time, so an account change or a `401` stops it); otherwise it sends nothing.
 - At most one request is in flight. While one is, only "the match changed" is kept; the state as it is then is sent when the answer arrives. A failure is dropped (the next change sends the whole state again). `409` (`Match already saved`) stops publishing. An end call that comes while a publish is in flight waits for it, so a late publish cannot bring the live match back.
 - Its `ApiClient` has no 401 handler: a `401` runs `Session.forget()` under the per-request token rule (#170) but never opens Link watch over the match, and the match stays stored.
-- **Leave** and **Save** (opening Players) close it: the client is cancelled and nothing is sent until the match screen opens again; after the end call nothing is sent at all. No timers: requests happen only on score changes.
+- **Leave** and **Save** (opening Players) close it: nothing is published until the match screen opens again, and the client is cancelled once no request is in flight. A publish still on its way when it closes keeps its answer (which sends nothing while closed), so the end call of **Save match** goes out only after it and cannot be overtaken by it (#207). After the end call nothing is sent at all. No timers: requests happen only on score changes.
 
 On the score screen the top half is "Us" and the bottom half "Them": points in large type, games in the current set and sets won, and a dot next to the serving team's points.
 

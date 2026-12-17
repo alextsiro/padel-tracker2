@@ -405,8 +405,9 @@ function livePublisherEndWaitsForTheRequestInFlight(logger as Test.Logger) as Bo
     return true;
 }
 
-// The match screen closes (Leave, or Save opening Players): the request in
-// flight is cancelled and nothing is sent until it opens again.
+// The match screen closes (Leave, or Save opening Players): what waited is
+// dropped, the answer in flight sends nothing, and nothing is sent until it
+// opens again.
 (:test)
 function livePublisherSendsNothingAfterClose(logger as Test.Logger) as Boolean {
     var session = new StoredSession();
@@ -498,29 +499,85 @@ function livePublisherControllerEndsOnDiscardWhenResumed(logger as Test.Logger) 
     return true;
 }
 
+// Save: the last publish (the finished match) may still be on its way when
+// Save opens Players and Save match ends the live match; the end waits for
+// its answer, so the late publish cannot bring the live match back (#207).
 (:test)
 function livePublisherControllerEndsOnSave(logger as Test.Logger) as Boolean {
     var session = new StoredSession();
     var stored = new StoredMatch();
     var controller = matchControllerNew(1);
     LiveFixtures.link();
-    var client = new FakeApiClient();
+    var client = new DeferredApiClient(null);
     controller.live = new LivePublisher(client, controller.key);
     controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
     matchControllerPoints(controller, MatchTeam.US, 24);
     Test.assert(controller.isOver());
-    // No response is queued, so the opening request stays in flight and
-    // every point waits behind it. Save opens Players: the screen closes
-    // (cancelling it), then Save match sends the end at once.
+    // The first point went out; the rest waited behind it.
+    Test.assertEqual(client.paths.size(), 2);
+    client.onResponse(200, {"id" => 1});
+    // The finished match is published and still in flight.
+    Test.assertEqual(client.paths.size(), 3);
+    Test.assert(livePublisherState(client.bodies[2])["finished"] as Boolean);
+    // Save opens Players (the screen closes), then Save match ends it.
     controller.screenClosed();
     var queued = controller.toQueued();
     Test.assertEqual(queued.lineup.count(), 3);
-    var sent = client.paths.size();
     controller.finish();
-    Test.assertEqual(client.paths.size(), sent + 1);
-    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[sent]));
-    Test.assert(queued.key.equals((client.lastBody as Dictionary)["key"] as String));
     Test.assert(!MatchStore.hasMatch());
+    Test.assertEqual(client.paths.size(), 3);
+    // The end goes out only once the publish has been answered.
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 4);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[3]));
+    Test.assert(queued.key.equals(client.bodies[3]["key"] as String));
+    client.onResponse(200, {"ok" => true});
+    Test.assertEqual(client.paths.size(), 4);
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// Save with nothing in flight: the end is sent at once.
+(:test)
+function livePublisherControllerEndsOnSaveAtOnce(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    var controller = matchControllerNew(1);
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    controller.live = new LivePublisher(client, controller.key);
+    controller.screenOpened();
+    client.onResponse(200, {"id" => 1});
+    controller.screenClosed();
+    controller.finish();
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assert(LivePublishPaths.END_PATH.equals(client.paths[1]));
+    stored.restore();
+    session.restore();
+    return true;
+}
+
+// Closed with a publish in flight and opened again (back from Players): the
+// new publish waits for the old one, so one request at a time.
+(:test)
+function livePublisherReopenWaitsForTheRequestInFlight(logger as Test.Logger) as Boolean {
+    var session = new StoredSession();
+    var stored = new StoredMatch();
+    LiveFixtures.link();
+    var client = new DeferredApiClient(null);
+    var publisher = new LivePublisher(client, livePublisherKey());
+    var match = new PadelMatch(3, true, 0);
+    publisher.open(match);
+    publisher.close();
+    Test.assert(publisher.isInFlight());
+    match.pointWonBy(MatchTeam.THEM);
+    Test.assert(publisher.open(match));
+    Test.assertEqual(client.paths.size(), 1);
+    client.onResponse(200, {"id" => 1});
+    Test.assertEqual(client.paths.size(), 2);
+    Test.assert(livePublisherPointsAre(client.bodies[1], "0", "15"));
     stored.restore();
     session.restore();
     return true;

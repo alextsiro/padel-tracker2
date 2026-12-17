@@ -22,8 +22,11 @@ import Toybox.Lang;
 //   account under ApiClient's per-request token rule and never opens a
 //   screen over the match; the match stays stored.
 // - close() (the match screen closes without ending the match: Leave, or
-//   Save opening Players) cancels the client like the other controllers do;
-//   open() starts again.
+//   Save opening Players) stops publishing until open() and cancels the
+//   client like the other controllers do. A publish still on its way is
+//   not forgotten: its answer is awaited (it sends nothing while closed),
+//   so an end() that follows (Save match) is sent only after it and the
+//   late publish cannot bring the live match back (#207).
 // - No timers: requests happen only on score changes.
 class LivePublisher {
 
@@ -72,16 +75,17 @@ class LivePublisher {
         return publish(match);
     }
 
-    // The match screen closed without ending the match: drops what waits and
-    // cancels the request in flight, so nothing is sent until open().
+    // The match screen closed without ending the match: drops what waits, so
+    // nothing is published until open(). A request still in flight keeps
+    // its answer (which publishes nothing while closed), so end() and a
+    // later publish wait for it: one request at a time, in order. With
+    // nothing in flight the client is cancelled.
     function close() as Void {
         _open = false;
         _pending = null;
-        if (_endWaiting) {
-            // end() needs the answer in flight; keep it.
+        if (_inFlight) {
             return;
         }
-        _inFlight = false;
         var client = _client;
         if (client != null) {
             client.cancel();

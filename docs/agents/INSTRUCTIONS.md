@@ -91,7 +91,7 @@ The schema is managed by numbered migrations in `lib/migrations/`. The applied v
 | Path | Contents |
 |---|---|
 | `app/` | Pages (`login`, `register`, `dashboard`, `matches`, `matches/new`, `scoreboard`, `players/[id]`, `link` (approve a watch pairing code)) |
-| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `devices` and `devices/[id]` (list and revoke paired watches), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch), `watch/live` and `watch/live/end` (the scoring watch's live match; validation in `lib/live-match-routes.ts`) |
+| `app/api/` | Route handlers: `auth/*`, `device/*` (watch pairing), `devices` and `devices/[id]` (list and revoke paired watches), `me`, `users`, `matches`, `matches/[id]` (edit and delete, creator only), `leaderboard`, `players/[id]`, `watch/summary` and `watch/players` (compact responses for the Garmin watch), `watch/live` and `watch/live/end` (the scoring watch's live match; validation in `lib/live-match-routes.ts`; `GET watch/live` lists the live matches the caller plays in), `watch/live/[id]` (the read-only score for the other players, `lib/live-match-read.ts`) |
 | `components/` | Shared React components |
 | `lib/db.ts` | Database client; runs the migrations and the legacy match backfill on first use |
 | `lib/migrations/` | Numbered schema migrations and their runner (see [Database migrations](#database-migrations)) |
